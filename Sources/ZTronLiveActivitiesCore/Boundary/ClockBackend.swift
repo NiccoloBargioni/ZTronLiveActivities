@@ -22,4 +22,12 @@ public protocol ClockBackend: Sendable {
     /// Stops alerting; a weekly recurrence stays.
     func stop(_ id: AlarmID) throws
     var updates: AsyncStream<ClockBackendUpdate> { get }
+    /// The ids of the alarms the system holds right now, for the one-shot comparison of §4.6 step (4); `nil` when the
+    /// backend cannot list them (the ladder then relies on `updates` alone). Appendix C-9: added with a default.
+    func scheduledIDs() async -> Set<AlarmID>?
+}
+
+extension ClockBackend {
+    /// Unknown: no comparison is made.
+    public func scheduledIDs() async -> Set<AlarmID>? { nil }
 }

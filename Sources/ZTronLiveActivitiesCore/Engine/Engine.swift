@@ -2,67 +2,146 @@ import Foundation
 
 /// The one place state lives (SPEC §6.1): registry, budget, ladder, scheduler, events, audibility.
 ///
-/// `AlarmCenter` (app module) fronts `Engine<SystemServices>`; Core tests build `Engine<FakeServices>`.
+/// `AlarmCenter` (app module) fronts `Engine<SystemServices>`; Core tests build `Engine<FakeServices>`. The actor is
+/// split into extensions (Appendix C-10): scheduling (`Engine+Scheduling`), slot materialisation
+/// (`Engine+Materialization`), the fire loop (`Engine+Firing`), Live Activities and keep-alive (`Engine+Activities`),
+/// reconciliation (`Engine+Reconciliation`), events and observers (`Engine+Observation`), permissions
+/// (`Engine+Authorization`).
 package actor Engine<Services: AlarmServices> {
     package let services: Services
+    /// The calendar of `.clock` maths; the system calendar unless a test injects a fixed one.
+    package let calendar: Calendar
     package private(set) var isActivated = false
 
-    package init(services: Services) {
+    let store: RegistryStore
+    let sounds: SoundStore
+    var registry = Registry()
+    var budget = SlotBudget()
+    var bus = EventBus()
+    /// What the engine believes about the scene (D-9): `reconcile()` and `setForeground(true)` assert the foreground,
+    /// `setForeground(false)` the background. A process starts foreground; a background launch's activity requests
+    /// fail with `.visibility` and are deferred like any other failure.
+    var foreground = true
+    var keepAliveOn = false
+    var lastAudibility: Audibility?
+    var ring: Scheduler.Ring?
+    var schedulerTask: Task<Void, Never>?
+    var sleeper: Task<Void, Error>?
+    var observers: [Task<Void, Never>] = []
+
+    package init(services: Services, calendar: Calendar = .autoupdatingCurrent) {
         self.services = services
+        self.calendar = calendar
+        store = RegistryStore(storageURL: services.storageURL)
+        sounds = SoundStore(storageURL: services.storageURL)
     }
 
-    // MARK: Lifecycle (P3)
+    // MARK: Lifecycle
 
     /// Idempotent; loads the registry, starts the scheduler and the observers, reconciles. Never prompts.
-    package func activate() {
+    /// An incompatible or unreadable registry file is reported as `.failed` under `RegistryStore.sentinelID`.
+    package func activate() async {
+        guard !isActivated else { return }
+        let loaded = store.load()
+        registry = loaded.registry
+        if let failure = loaded.failure { emit(.failed(failure), for: RegistryStore.sentinelID) }
         isActivated = true
+        services.notifications.registerCategories()
+        startScheduler()
+        startObservers()
+        await runReconciliation()
     }
 
-    /// §4.6 reconciliation on demand.
-    package func reconcile() async {}
-
-    // MARK: Scheduling (P3)
-
-    package func schedule(_ alarm: Alarm, keepAlive: Bool, criticalAlerts: Bool) async throws -> AlarmTicket {
-        guard isActivated else { throw AlarmError.notActivated }
-        throw AlarmError.backend("the engine arrives at P3")
+    /// Stops the scheduler and the observers and finishes every event stream; `schedule` throws `.notActivated` again.
+    /// Tests call it so an engine can be released; the process-wide engine never does.
+    package func shutdown() {
+        isActivated = false
+        sleeper?.cancel()
+        schedulerTask?.cancel()
+        for observer in observers { observer.cancel() }
+        observers = []
+        schedulerTask = nil
+        bus.finishAll()
     }
 
-    package func cancel(_ id: AlarmID) async {}
-
-    package func cancelAll() async {}
-
-    package func stop(_ id: AlarmID) async {}
-
-    package func ticket(_ id: AlarmID) -> AlarmTicket? { nil }
-
-    package var tickets: [AlarmTicket] { [] }
-
-    // MARK: Observation (P3)
-
-    package func events(of id: AlarmID) -> AsyncStream<AlarmEvent> {
-        AsyncStream { continuation in continuation.finish() }
+    /// §4.6 reconciliation on demand: the host asserts the app is foreground now, then the steps run.
+    package func reconcile() async {
+        foreground = true
+        await runReconciliation()
     }
 
-    package func events() -> AsyncStream<(id: AlarmID, event: AlarmEvent)> {
-        AsyncStream { continuation in continuation.finish() }
+    /// The scene's foreground state as the host observes it (P7 modifiers, §6.4 keep-alive). Leaving the foreground
+    /// starts the keep-alive loop when a `keepAlive` alarm fires within 2 h; returning stops it.
+    package func setForeground(_ active: Bool) async {
+        foreground = active
+        await updateKeepAlive()
     }
 
-    package func audibility() -> AsyncStream<Audibility> {
-        AsyncStream { continuation in continuation.finish() }
+    // MARK: Tickets
+
+    package func ticket(_ id: AlarmID) -> AlarmTicket? { index(of: id).map { Self.ticket(for: registry.alarms[$0]) } }
+
+    package var tickets: [AlarmTicket] { registry.alarms.map(Self.ticket(for:)) }
+
+    static func ticket(for alarm: ScheduledAlarm) -> AlarmTicket {
+        let upcoming = alarm.occurrences.filter { !$0.fired }.map(\.date)
+        return AlarmTicket(id: alarm.id, alarm: alarm.alarm, delivery: alarm.delivery, scheduledAt: alarm.scheduledAt,
+                           nextFireDate: upcoming.first, occurrences: upcoming, liveActivityID: alarm.liveActivityID)
     }
 
-    package func probeAudibility() async -> Audibility {
-        await services.probe.probe()
+    // MARK: Registry access
+
+    func index(of id: AlarmID) -> Int? { registry.alarms.firstIndex { $0.id == id } }
+
+    /// Writes the registry atomically and re-arms the scheduler: the end of every mutation.
+    func commit() {
+        do {
+            try store.save(registry)
+        } catch {
+            emit(.failed(AlarmError.wrapping(error)), for: RegistryStore.sentinelID)
+        }
+        rearm()
     }
 
-    // MARK: Permissions (P3)
-
-    package func requestAuthorization(critical: Bool) async -> Authorization {
-        await services.notifications.requestAuthorization(critical: critical)
+    /// Ends the alarm: its requests leave the system (`clearing`: every request, pending and delivered, after a stop or
+    /// cancel by the host or the user; otherwise only the burst siblings `k > 0`, so a fired occurrence's `.0` stays as
+    /// the record of the fire), its activity ends, `event` is emitted and, unless the id is being replaced (R-24: the
+    /// same id lives on), its streams finish.
+    func remove(at position: Int, event: AlarmEvent, finished: ActivityPhaseSnapshot?, dismissAfter: Date?, clearing: Bool,
+                finishing: Bool = true) async {
+        let alarm = registry.alarms[position]
+        let identifiers = clearing ? alarm.requestIdentifiers : alarm.occurrences.flatMap(Reconciler.siblings(of:))
+        if !identifiers.isEmpty { services.notifications.remove(identifiers: identifiers) }
+        registry.alarms.remove(at: position)
+        await endActivity(of: alarm, phase: finished, dismissAfter: dismissAfter)
+        emit(event, for: alarm.id)
+        if finishing { bus.finish(alarm.id) }
     }
 
-    package func authorization() async -> Authorization {
-        await services.notifications.authorization()
+    // MARK: Background time
+
+    /// Work started while the scene is not active runs inside `ProcessInfo.performExpiringActivity` (§6.1), which only
+    /// exists on iOS and only takes a synchronous block: the block parks on a semaphore until the asynchronous work is
+    /// done; the expiry call returns at once because the registry is already persisted after every mutation
+    /// (Appendix C-8). On macOS the work simply runs.
+    func withBackgroundTime(_ reason: String, _ work: () async -> Void) async {
+        #if os(iOS)
+        let background = !foreground
+        let gate = DispatchSemaphore(value: 0)
+        if background {
+            ProcessInfo.processInfo.performExpiringActivity(withReason: reason) { expired in
+                if !expired { gate.wait() }
+            }
+        }
+        defer { if background { gate.signal() } }
+        #endif
+        await work()
+    }
+}
+
+extension AlarmError {
+    /// `error` as an `AlarmError`, or `.backend` carrying its description.
+    package static func wrapping(_ error: Error) -> AlarmError {
+        error as? AlarmError ?? .backend(String(describing: error))
     }
 }
