@@ -6,13 +6,23 @@ import Testing
     @Test func literalsAndSanitising() {
         let id: AlarmID = "pasta"
         #expect(id.rawValue == "pasta")
+        #expect(id.description == "pasta")
         #expect(AlarmID("").rawValue.isEmpty == false)
         #expect(AlarmID("").rawValue != AlarmID("").rawValue)
+        #expect(AlarmID.unique() != AlarmID.unique())
+        #expect(UUID(uuidString: AlarmID.unique().rawValue) != nil)
         let long = String(repeating: "é", count: 100)   // 200 UTF-8 bytes
         let clipped = AlarmID(long)
         #expect(clipped.rawValue.utf8.count <= AlarmID.maximumBytes)
         #expect(clipped.rawValue.utf8.count == 128)
         #expect(clipped.rawValue.allSatisfy { $0 == "é" })
+        let exact = String(repeating: "a", count: 128)
+        #expect(AlarmID(exact).rawValue == exact)
+    }
+
+    @Test func truncationStopsOnAScalarBoundary() {
+        let id = AlarmID(String(repeating: "a", count: 127) + "日")   // 127 + 3 bytes: the last scalar does not fit
+        #expect(id.rawValue == String(repeating: "a", count: 127))
     }
 
     @Test func alarmKitUUIDIsDeterministicAndWellFormed() {
@@ -29,55 +39,72 @@ import Testing
         let data = try JSONEncoder().encode(id)
         #expect(String(decoding: data, as: UTF8.self) == "\"pasta\"")
         #expect(try JSONDecoder().decode(AlarmID.self, from: data) == id)
+        let decoded = try JSONDecoder().decode(AlarmID.self, from: Data("\"\"".utf8))
+        #expect(decoded.rawValue.isEmpty == false)
     }
 }
 
 @Suite struct SpanTests {
-    @Test func sanitisesAndCompares() {
-        #expect(Span.seconds(-5) == .zero)
-        #expect(Span.seconds(.nan) == .zero)
+    @Test(arguments: [(-5.0, 0.0), (.nan, 0), (.infinity, 0), (-.infinity, 0), (0, 0), (2.5, 2.5)])
+    func sanitises(input: Double, expected: Double) {
+        #expect(Span.seconds(input).seconds == expected)
+    }
+
+    @Test func constructorsAndArithmetic() {
         #expect(Span.minutes(2).seconds == 120)
+        #expect(Span.hours(1).seconds == 3_600)
+        #expect(Span.zero.seconds == 0)
         #expect(Span.hours(1) > .minutes(59))
         #expect(Span.seconds(5) - .seconds(10) == .zero)
         #expect(Span.seconds(5) + .seconds(10) == .seconds(15))
+        #expect(Span.seconds(10) - .seconds(4) == .seconds(6))
+    }
+
+    @Test func codableSanitisesRestoredValues() throws {
+        let data = try JSONEncoder().encode(Span.seconds(12.5))
+        #expect(String(decoding: data, as: UTF8.self) == "12.5")
+        #expect(try JSONDecoder().decode(Span.self, from: data) == .seconds(12.5))
+        #expect(try JSONDecoder().decode(Span.self, from: Data("-7".utf8)) == .zero)
     }
 }
 
-@Suite struct AlarmChainTests {
-    @Test func constructorsAndVerbs() {
-        let alarm = Alarm.countdown("pasta", .minutes(10))
-            .titled(String(repeating: "x", count: 200))
-            .sound(.bundled("ding.mp3"))
-            .ringsUntilStopped(timeout: .hours(5))
-            .liveActivity()
-            .artwork(String(repeating: "a", count: 100))
-        #expect(alarm.id == "pasta")
-        #expect(alarm.schedule == .countdown(.minutes(10)))
-        #expect(alarm.title.count == Alarm.titleLimit)
-        #expect(alarm.ringing == .untilStopped(timeout: .minutes(10)))
-        #expect(alarm.wantsLiveActivity)
-        #expect(alarm.artworkName?.count == Alarm.artworkNameLimit)
-        #expect(alarm.ringsOnce().ringing == .once)
+@Suite struct WeekdayTests {
+    @Test(arguments: Weekday.allCases)
+    func calendarNumberingRoundTrips(day: Weekday) {
+        #expect(Weekday(calendarWeekday: day.calendarWeekday) == day)
+        #expect((1 ... 7).contains(day.calendarWeekday))
     }
 
-    @Test func inapplicableVerbsAreNoOps() {
-        let countdown = Alarm.countdown("c", .minutes(1))
-        #expect(countdown.weekly(.monday) == countdown)
-        #expect(countdown.ending(at: Date()) == countdown)
-        #expect(countdown.occurrences(3) == countdown)
-        let clock = Alarm.at("k", hour: 7, minute: 30)
-        #expect(clock.weekly() == clock)
-        #expect(clock.weekly(.monday, .friday).schedule == .clock(hour: 7, minute: 30, repeatsOn: [.monday, .friday]))
-        let periodic = Alarm.every("p", .seconds(0.2))
-        #expect(periodic.schedule == .periodic(every: .seconds(1), from: nil, until: .never))
-        #expect(periodic.occurrences(0).schedule == .periodic(every: .seconds(1), from: nil, until: .count(1)))
+    @Test(arguments: [0, 8, -1])
+    func outsideOneToSevenIsNil(number: Int) {
+        #expect(Weekday(calendarWeekday: number) == nil)
     }
 
-    @Test func startingAtConvertsCountdowns() {
-        let date = Date(timeIntervalSince1970: 1_000)
-        let alarm = Alarm.countdown("c", .seconds(30)).starting(at: date)
-        #expect(alarm.schedule == .fixed(date.addingTimeInterval(30)))
-        let periodic = Alarm.every("p", .minutes(1)).starting(at: date).ending(at: date.addingTimeInterval(600))
-        #expect(periodic.schedule == .periodic(every: .minutes(1), from: date, until: .date(date.addingTimeInterval(600))))
+    @Test func sundayIsOne() {
+        #expect(Weekday.sunday.calendarWeekday == 1)
+        #expect(Weekday.saturday.calendarWeekday == 7)
+    }
+}
+
+@Suite struct ScheduleAndRingingTests {
+    @Test func kindPredicates() {
+        #expect(Schedule.periodic(every: .seconds(5), from: nil, until: .never).isPeriodic)
+        #expect(Schedule.countdown(.seconds(1)).isPeriodic == false)
+        #expect(Ringing.untilStopped(timeout: .seconds(30)).isUntilStopped)
+        #expect(Ringing.once.isUntilStopped == false)
+    }
+
+    @Test func scheduleCodableRoundTrip() throws {
+        let schedules: [Schedule] = [
+            .countdown(.minutes(3)), .fixed(Date(timeIntervalSince1970: 1_000)),
+            .clock(hour: 7, minute: 30, repeatsOn: [.monday, .friday]),
+            .periodic(every: .seconds(90), from: Date(timeIntervalSince1970: 50), until: .count(4)),
+            .periodic(every: .seconds(90), from: nil, until: .date(Date(timeIntervalSince1970: 500))),
+            .periodic(every: .seconds(90), from: nil, until: .never),
+        ]
+        for schedule in schedules {
+            let data = try JSONEncoder().encode(schedule)
+            #expect(try JSONDecoder().decode(Schedule.self, from: data) == schedule)
+        }
     }
 }

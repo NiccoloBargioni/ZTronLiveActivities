@@ -40,10 +40,9 @@ public struct PCMTrack: Hashable, Sendable {
         PCMTrack(sampleRate: sampleRate, channels: channels, samples: self.samples + samples)
     }
 
-    /// Appends a sine tone on every channel.
+    /// Appends a sine tone on every channel; a non-finite frequency or a duration shorter than one frame is a no-op.
     public func appendingSine(frequency: Double, duration: Span, amplitude: Float = 0.5) -> PCMTrack {
-        let frames = Int(duration.seconds * sampleRate)
-        guard frames > 0, frequency.isFinite else { return self }
+        guard let frames = frames(in: duration), frequency.isFinite else { return self }
         var rendered: [Float] = []
         rendered.reserveCapacity(frames * channels)
         let step = 2 * Double.pi * frequency / sampleRate
@@ -54,19 +53,28 @@ public struct PCMTrack: Hashable, Sendable {
         return appending(rendered)
     }
 
-    /// Appends silence.
+    /// Appends silence; a duration shorter than one frame is a no-op.
     public func appendingSilence(_ duration: Span) -> PCMTrack {
-        let frames = Int(duration.seconds * sampleRate)
-        guard frames > 0 else { return self }
+        guard let frames = frames(in: duration) else { return self }
         return appending([Float](repeating: 0, count: frames * channels))
     }
 
-    /// The track repeated `times` times in a row; below 1 leaves it unchanged.
+    /// The track repeated `times` times in a row; below 2, or a count whose sample total would not fit an `Int`,
+    /// leaves it unchanged.
     public func repeated(_ times: Int) -> PCMTrack {
-        guard times > 1 else { return self }
+        guard times > 1, !samples.isEmpty else { return self }
+        let (capacity, overflow) = samples.count.multipliedReportingOverflow(by: times)
+        guard !overflow else { return self }
         var all: [Float] = []
-        all.reserveCapacity(samples.count * times)
+        all.reserveCapacity(capacity)
         for _ in 0 ..< times { all.append(contentsOf: samples) }
         return PCMTrack(sampleRate: sampleRate, channels: channels, samples: all)
+    }
+
+    /// Whole frames in `duration` at this sample rate, or `nil` when there is none or the count does not fit an `Int`.
+    private func frames(in duration: Span) -> Int? {
+        let count = (duration.seconds * sampleRate).rounded(.down)
+        guard count > 0, let frames = Int(exactly: count) else { return nil }
+        return frames
     }
 }

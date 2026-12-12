@@ -11,6 +11,17 @@ public struct Span: Hashable, Sendable, Codable, Comparable, AdditiveArithmetic 
         self.seconds = seconds.isFinite && seconds > 0 ? seconds : 0
     }
 
+    /// Decodes a bare number of seconds through the same sanitising as the constructors (I-1 holds for restored values).
+    public init(from decoder: Decoder) throws {
+        self.init(try decoder.singleValueContainer().decode(TimeInterval.self))
+    }
+
+    /// Encodes the span as a bare number of seconds.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(seconds)
+    }
+
     /// `s` seconds.
     public static func seconds(_ s: TimeInterval) -> Span { Span(s) }
 

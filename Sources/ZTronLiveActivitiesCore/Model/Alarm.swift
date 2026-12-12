@@ -69,6 +69,18 @@ public struct Alarm: Hashable, Sendable, Identifiable {
         Alarm(id: id, schedule: .periodic(every: max(interval, .seconds(1)), from: nil, until: .never))
     }
 
+    // Swift binds a lone unlabeled argument to the first parameter, so the defaulted id of the two-argument forms above
+    // cannot be omitted at the call site; these forwarders give `Alarm.countdown(.minutes(10))` its fresh id (Appendix C-5).
+
+    /// A countdown with a fresh `AlarmID`.
+    public static func countdown(_ span: Span) -> Alarm { countdown(.unique(), span) }
+
+    /// A one-shot alarm at `date` with a fresh `AlarmID`.
+    public static func at(_ date: Date) -> Alarm { at(.unique(), date) }
+
+    /// A periodic alarm with a fresh `AlarmID`.
+    public static func every(_ interval: Span) -> Alarm { every(.unique(), interval) }
+
     // MARK: Chain
 
     public func titled(_ title: String) -> Alarm { with { $0.title = Self.clip(title, to: Self.titleLimit) } }
