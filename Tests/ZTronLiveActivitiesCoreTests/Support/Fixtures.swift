@@ -43,7 +43,7 @@ enum Fixtures {
         let end = now.addingTimeInterval(Double(limit) * 8 * 86_400)
         while dates.count < limit, cursor < end {
             let parts = calendar.dateComponents([.hour, .minute, .weekday], from: cursor)
-            if parts.hour == hour, parts.minute == minute, days.isEmpty || days.contains { $0.rawValue == parts.weekday } {
+            if parts.hour == hour, parts.minute == minute, days.isEmpty || days.contains(where: { $0.rawValue == parts.weekday }) {
                 dates.append(cursor)
                 if days.isEmpty { break }
             }
