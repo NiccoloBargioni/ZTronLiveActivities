@@ -1,0 +1,38 @@
+# SPEC §12.2. P0 wires the ban-grep and the host Core gate (jobs 6 and 1); P4 adds the min-OS simulator leg (job 2),
+# P6 the latest leg (job 3), P8 the binary-strings job (8), P9 the newest-toolchain, API-surface and TSan legs (4, 7, 9)
+# and the external-conformer build (5). Every job has a timeout: a hung simulator would otherwise bill macOS minutes.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bans:
+    runs-on: macos-26
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Ban-grep (SPEC §2.1, §12.2 job 6)
+        run: scripts/bans.sh
+
+  host-core:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift --version
+      - name: Build, zero warnings
+        run: swift build -j 3 -Xswiftc -warnings-as-errors
+      - name: Core tests with coverage
+        run: swift test --filter ZTronLiveActivitiesCoreTests --enable-code-coverage -Xswiftc -warnings-as-errors
+      - name: Core gate, 100% lines and regions (from G1)
+        run: scripts/coverage-gate.sh ZTronLiveActivitiesCore 100 100
