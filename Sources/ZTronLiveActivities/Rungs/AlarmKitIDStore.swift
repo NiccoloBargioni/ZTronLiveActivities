@@ -19,6 +19,10 @@ package enum AlarmKitSoundPlacement: Hashable, Sendable {
 /// Every entry carries the moment it was recorded, so a removal the system reports can be told apart from the cancel
 /// half of a replacement (§4.1): an entry recorded after the snapshot that still held the alarm belongs to the new
 /// alarm and is kept.
+///
+/// The private clock rung (§7.6, Appendix C-26) keeps its own map in a sibling file through `init(storageURL:fileName:)`:
+/// the Clock hands out its alarm ids, so that rung needs the reverse lookup too (`uuidOnDisk(for:)`), synchronous
+/// because `cancel`/`stop` are (§5.1).
 package actor AlarmKitIDStore {
     /// One mapped alarm: its id and when the rung recorded it.
     package struct Entry: Hashable, Sendable, Codable {
@@ -39,17 +43,17 @@ package actor AlarmKitIDStore {
         var entries: [String: Entry] = [:]
     }
 
-    /// `<storage>/Library/Application Support/ZTronLiveActivities/alarmkit-ids.json`.
+    /// `<storage>/Library/Application Support/ZTronLiveActivities/<fileName>`, `alarmkit-ids.json` by default.
     package nonisolated let url: URL
     private var loaded: [UUID: Entry]?
     private var placement = AlarmKitSoundPlacement.standard
     private var lastConfiguration: String?
 
-    package init(storageURL: URL) {
+    package init(storageURL: URL, fileName: String = "alarmkit-ids.json") {
         url = storageURL.appendingPathComponent("Library", isDirectory: true)
             .appendingPathComponent("Application Support", isDirectory: true)
             .appendingPathComponent("ZTronLiveActivities", isDirectory: true)
-            .appendingPathComponent("alarmkit-ids.json", isDirectory: false)
+            .appendingPathComponent(fileName, isDirectory: false)
     }
 
     // MARK: Map
@@ -89,6 +93,12 @@ package actor AlarmKitIDStore {
         load().map { ($0.key, $0.value) }.sorted { $0.entry.recordedAt < $1.entry.recordedAt }
     }
 
+    /// The reverse lookup, from the file as last written (every `record` writes before it returns): the UUID most
+    /// recently recorded for `id`, or `nil`. Synchronous, for the synchronous `cancel`/`stop` of the private rung.
+    package nonisolated func uuidOnDisk(for id: AlarmID) -> UUID? {
+        Self.read(url).filter { $0.value.id == id }.max { $0.value.recordedAt < $1.value.recordedAt }?.key
+    }
+
     // MARK: Probe seam
 
     /// The E-2 override; `.standard` is the §4.4 rule.
@@ -105,6 +115,13 @@ package actor AlarmKitIDStore {
 
     private func load() -> [UUID: Entry] {
         if let loaded { return loaded }
+        let entries = Self.read(url)
+        loaded = entries
+        return entries
+    }
+
+    /// The file's entries; unreadable, malformed or newer files read as empty.
+    private nonisolated static func read(_ url: URL) -> [UUID: Entry] {
         var entries: [UUID: Entry] = [:]
         if let data = try? Data(contentsOf: url), let file = try? RegistryStore.decoder().decode(File.self, from: data),
            file.version <= File.version {
@@ -112,7 +129,6 @@ package actor AlarmKitIDStore {
                 if let uuid = UUID(uuidString: key) { entries[uuid] = entry }
             }
         }
-        loaded = entries
         return entries
     }
 

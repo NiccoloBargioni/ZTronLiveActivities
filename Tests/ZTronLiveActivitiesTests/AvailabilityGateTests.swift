@@ -16,7 +16,7 @@ import ZTronLiveActivitiesCore
 /// | Live Activities ≥ 16.2 | presenter `.unavailable`, request throws, calls no-op | `gate_liveActivities_16_2_*` here; `SystemActivityTests` (available, hosted) |
 /// | `Button(intent:)` Stop ≥ 17 | `Link`/`widgetURL` with a scheme, nothing otherwise | `gate_stopButton_17_*` here (the link's input); `StopControlGateTests` (Widget bundle, both renders) |
 /// | AlarmKit rung ≥ 26 | ladder continues at C/D/E | `gate_alarmKit_26_*` here; `SystemAlarmKitTests` (26.4 leg), `LadderTests` (Core) |
-/// | Private clock ≤ 16.4 ∧ flag ∧ probe | ladder continues at C/D/E | `gate_privateClock_*` here (default build); the rung itself is P8 (T-PRV) |
+/// | Private clock ≤ 16.4 ∧ flag ∧ probe | ladder continues at C/D/E | `gate_privateClock_*` here (both builds); the rung itself is T-PRV (`PrivateClockRungTests`, P8) |
 /// | `Text(timerInterval:)` in `AlarmCountdown` ≥ 16 | `Text(_:style: .timer)` | `gate_alarmCountdown_16_*` here; `AlarmCountdownTests` |
 /// | `.timeSensitive`, `INFocusStatusCenter`, `.task(id:)`, `scenePhase` ≥ 15 | none needed | `gate_floor_15_*` here |
 @Suite struct AvailabilityGateTests {
@@ -94,10 +94,9 @@ import ZTronLiveActivitiesCore
         }
     }
 
-    @Test func gate_privateClock_16_4_defaultBuildHasNoRung_theRungItselfIsP8() async {
-        #if ZTRON_PRIVATE_ALARMS
-        Issue.record("T-AVL-1 runs the default build; the private rung's gate is T-PRV (P8)")
-        #else
+    /// Both builds: the default one has no rung; the flagged one (P8, Appendix C-27) is version-gated on every
+    /// installed runtime, so the dispatch answers the same. The rung's own gate is T-PRV (`PrivateClockRungTests`).
+    @Test func gate_privateClock_16_4_noRungOnTheseRuntimes_theRungItselfIsTPRV() async {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("ztron-avl-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
         if #available(iOS 26.0, *) {
@@ -105,7 +104,16 @@ import ZTronLiveActivitiesCore
         } else {
             #expect(await SystemClockBackend(storageURL: root).rung == nil)
         }
+        #if ZTRON_PRIVATE_ALARMS
+        // Flagged build: the real runtime is above the 16.4 cutoff here, so the loader is never called (§7.6).
+        let state = PrivateClockState(runtime: SystemPrivateClockRuntime(), storageURL: root)
+        #expect(await state.evaluate() != .eligible)
+        #expect(await state.report.contains("the loader was not called"))
         #endif
+        // With the rung eligible the ladder takes B for alarm-grade one-shots (T-LAD covers the matrix).
+        let rungs = Ladder.eligibleRungs(for: .countdown("avl", .minutes(1)).ringsUntilStopped(), authorization: .unavailable,
+                                         clockRung: .privateClock, criticalAlerts: false)
+        #expect(rungs == [.privateClock, .inProcessOnly])
     }
 
     @MainActor

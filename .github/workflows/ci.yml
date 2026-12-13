@@ -1,6 +1,7 @@
 # SPEC §12.2. P0 wires the ban-grep and the host Core gate (jobs 6 and 1); P4 adds the min-OS simulator leg (job 2),
-# P6 the latest leg (job 3, sim-latest), P8 the binary-strings job (8), P9 the newest-toolchain, API-surface and TSan
-# legs (4, 7, 9) and the external-conformer build (5). Every job has a timeout: a hung simulator would otherwise bill macOS minutes.
+# P6 the latest leg (job 3, sim-latest), P8 the binary-strings job (8, binary-strings) and the flagged simulator leg
+# (sim-private), P9 the newest-toolchain, API-surface and TSan legs (4, 7, 9) and the external-conformer build (5).
+# Every job has a timeout: a hung simulator would otherwise bill macOS minutes.
 name: CI
 
 on:
@@ -107,3 +108,43 @@ jobs:
         run: >
           xcodebuild test -project TestHost/ZTronTestHost.xcodeproj -scheme ZTronTestHost
           -destination "platform=iOS Simulator,name=iPhone 17,OS=${IOS_LATEST}" -parallel-testing-enabled NO -jobs 3
+
+  # SPEC §12.2 job 8 / T-PRV-1, from P8: `scripts/binary-strings.sh` builds the products for the iOS 15.0 simulator
+  # twice — default, then with ZTRON_PRIVATE_ALARMS=1 — and fails when the default binaries carry `MobileTimer`,
+  # `MTAlarm` or `mobiletimerd`, or when the flagged ones do not (the gate must be looking at the rung).
+  binary-strings:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Select the newest Xcode 26
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          xcodebuild -version
+      - name: Binary strings, both build modes (SPEC §12.2 job 8)
+        run: scripts/binary-strings.sh
+
+  # SPEC §13.2 P8 / Appendix C-27: the flagged simulator leg. The environment reaches the package manifest under
+  # xcodebuild, so the package scheme compiles the rung and its seam into the app module and the test target and runs
+  # T-PRV-2/3 (fake runtime; the real runtime is version-gated on 18.2) on iPhone 16 (18.2).
+  sim-private:
+    runs-on: macos-15
+    timeout-minutes: 60
+    name: sim-private (iPhone 16, ZTRON_PRIVATE_ALARMS=1)
+    env:
+      ZTRON_PRIVATE_ALARMS: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - name: Select the newest Xcode 26 and make sure the iOS 18.2 runtime is installed
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          xcodebuild -version
+          xcrun simctl list runtimes | grep -q 'iOS 18.2' || sudo xcodebuild -downloadPlatform iOS -buildVersion 18.2
+      - name: Flagged package scheme, build for testing
+        run: >
+          xcodebuild build-for-testing -scheme ZTronLiveActivities-Package
+          -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.2' -jobs 3
+      - name: Flagged package scheme, test without building (T-PRV-2, T-PRV-3)
+        run: >
+          xcodebuild test-without-building -scheme ZTronLiveActivities-Package
+          -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.2' -jobs 3

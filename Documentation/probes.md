@@ -113,4 +113,49 @@ completion times are not a measurement of a ringer and are not recorded as one.
 
 ## E-3 Private rung (G8)
 
-Recorded at its gate.
+What is probed: whether the Clock's private framework can be driven from a sideloaded build on iOS ≤ 16.4 (SPEC §7.6,
+F-19): the framework loads, the two classes resolve, the §7.6 selectors resolve, and a disabled alarm titled
+`ztron-probe` is added, read back through the manager and removed within 2 s. The rung is compiled only with
+`ZTRON_PRIVATE_ALARMS=1` and is never eligible above 16.4 (the cutoff is the author's, frozen); the eligibility is
+evaluated once per process (`PrivateClockState.evaluate()`) and its lines (`PrivateClockState.report`) are what the
+rows below quote. Every selector and argument type the real runtime (`SystemPrivateClockRuntime`) tries is a guess
+(F-19): the probe exists to confirm or correct them.
+
+Procedure, device on iOS ≤ 16.4, once without and once with the entitlement:
+
+1. Build the test host with the flag: `ZTRON_PRIVATE_ALARMS=1 xcodegen generate --spec TestHost/project.yml` is not
+   enough — the flag reaches the package through the environment of the build, so run
+   `ZTRON_PRIVATE_ALARMS=1 xcodebuild build -project TestHost/ZTronTestHost.xcodeproj -scheme ZTronTestHost
+   -destination 'platform=iOS,name=<device>'` with your team set on the app target.
+2. Without the entitlement first: install and launch; `App.init` runs `activate()`, which reads the rung and runs the
+   probe. Read `PrivateClockState.report` from the app container (`xcrun devicectl` or Xcode's container download:
+   the engine does not print it; a `--private-probe` launch argument that logs the report on screen is the P10 demo
+   app's job) and copy its lines into the first row: `version:`, `framework:`, `classes:`, every `selector:` line, the
+   `probe:` timing and the `outcome:` line.
+3. Re-sign with `com.apple.private.mobiletimerd` (the entitlement F-19 names; record the exact key that worked) and
+   repeat into the second row.
+4. If the round trip succeeded, schedule a 2-minute alarm-grade countdown (`--schedule 120` is chime-grade: use the
+   demo app's alarm-grade control, P10) and record whether the Clock alarm rang at the rounded minute with the system
+   tone, whether Stop in the Clock's full-screen UI reached the engine as `.stopped(.user)` at the next foreground
+   (reconciliation step 4 through `scheduledIDs()`), and whether a weekly alarm kept its recurrence after `stop`.
+
+Selectors the runtime tries, in order (SPEC §7.6; record which resolved): `+[MTAlarmManager alloc]`, `-init`,
+`-addAlarm:`, `-addAlarm:withCompletionBlock:`, `-alarms`, `-alarmsWithCompletion:`, `-removeAlarm:`,
+`-dismissAlarm:`; `-[MTMutableAlarm init]`, `-setHour:` (NSInteger), `-setMinute:` (NSInteger), `-setTitle:`
+(NSString), `-setEnabled:` (BOOL), `-setRepeatSchedule:` (NSUInteger bitmask, Monday = bit 0 … Sunday = bit 6,
+unverified), `-alarmID` (NSUUID), `-title`. The completion-block variants are waited for at most 2 s.
+
+| Row | Build | Device, iOS | Entitlement | Loaded | Classes | Selectors resolved | Round trip | Outcome |
+|---|---|---|---|---|---|---|---|---|
+| Stock signing | | | none | | | | | |
+| Sideloaded with entitlement | | | | | | | | |
+| Alarm rang at the rounded minute | | | | | | | | |
+
+Local record (2026-12-13, Xcode 26.4.1): **unavailable (no device)**. No device and no iOS ≤ 16.4 simulator runtime
+are installed on this machine (18.2 and 26.4.1 only), so the rung is never eligible locally: on the iPhone 16
+(18.2) flagged build the real runtime reports `version: 18.2.0 (cutoff 16.4)` and `outcome: ineligible, iOS 18.2 is
+above the 16.4 cutoff (§7.6, frozen); the loader was not called` without touching the framework
+(`PrivateClockEligibilityTests.realRuntimeIsGatedByVersionOnThisSimulator`). The simulator cannot run the rung even
+with a 16.x runtime in principle: it has no `mobiletimerd` entitlement path, so the device rows above are the only
+evidence. T-PRV-2/3 run against `FakePrivateClockRuntime` (Appendix C-27); T-PRV-1 (`scripts/binary-strings.sh`)
+passed both ways: default 0 hits, flagged 2.

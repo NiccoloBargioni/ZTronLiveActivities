@@ -8,6 +8,8 @@ let privateAlarms = Context.environment["ZTRON_PRIVATE_ALARMS"] == "1"
 let strict: [SwiftSetting] = [.swiftLanguageMode(.v6)]
 var appSettings = strict
 if privateAlarms { appSettings.append(.define("ZTRON_PRIVATE_ALARMS")) }
+// The app module's test target sees the same flag, so T-PRV-2/3 compile against the rung's seam (Appendix C-27).
+let appTestSettings = appSettings
 
 let package = Package(
     name: "ZTronLiveActivities",
@@ -46,6 +48,6 @@ let package = Package(
         .testTarget(name: "ZTronLiveActivitiesWidgetTests", dependencies: ["ZTronLiveActivitiesWidget", "ZTronLiveActivitiesActivity"],
                     swiftSettings: strict),
         .testTarget(name: "ZTronLiveActivitiesTests", dependencies: ["ZTronLiveActivities", "ZTronLiveActivitiesActivity"],
-                    swiftSettings: strict),
+                    swiftSettings: appTestSettings),
     ]
 )
