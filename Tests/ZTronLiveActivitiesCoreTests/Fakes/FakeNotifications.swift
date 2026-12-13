@@ -18,9 +18,10 @@ final class FakeNotifications: NotificationScheduling, @unchecked Sendable {
 
     let state = Locked(State())
     let log: CallLog
-    /// Closed by a test to park `add` / `pendingIdentifiers` mid-call.
+    /// Closed by a test to park `add` / `pendingIdentifiers` / `deliveredIdentifiers` mid-call.
     let addGate = Gate()
     let pendingGate = Gate()
+    let deliveredGate = Gate()
 
     init(log: CallLog) { self.log = log }
 
@@ -62,6 +63,7 @@ final class FakeNotifications: NotificationScheduling, @unchecked Sendable {
 
     func deliveredIdentifiers() async -> [(identifier: String, date: Date)] {
         log.record("notifications.delivered")
+        await deliveredGate.pass()
         return state.read(\.delivered)
     }
 

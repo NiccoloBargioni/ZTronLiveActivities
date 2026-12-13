@@ -49,9 +49,11 @@ extension Engine {
             alarm = alarm.enteringRepeatingMode()
         }
         registry.alarms[position] = alarm
+        // `.fired` goes out before the first suspension: a reconciliation interleaving with the top-up below sees the
+        // occurrence fired and may complete the alarm, and its `.completed` must follow the `.fired` (§4.6, R-08).
+        emit(.fired(occurrence: occurrence.index, at: occurrence.date), for: alarm.id)
         await topUp(at: now)
         await updateKeepAlive()
-        emit(.fired(occurrence: occurrence.index, at: occurrence.date), for: alarm.id)
         guard onTime else {
             await afterRing(id: alarm.id, fireDate: occurrence.date, now: now)
             return

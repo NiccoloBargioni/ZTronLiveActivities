@@ -21,17 +21,23 @@ package enum Reconciler {
         return Identifier(id: AlarmID(raw), occurrence: occurrence, burst: burst)
     }
 
+    /// A calendar trigger names its date to the second (§7.1), so the system may deliver up to this long before the
+    /// occurrence's own date; a delivery earlier than that belongs to another occurrence.
+    package static let deliverySlack: Span = .seconds(1)
+
     /// A delivered `ztron.<id>.<n>.0` counts as a fire of occurrence `n` once: the occurrence must exist, be unfired and
-    /// be dated at or before the delivery (a weekly trigger's occurrence that already moved to next week is not it; the
-    /// tombstone of the one that fired is). The repeating interval trigger (`n == 0`) names its occurrence through the
-    /// delivery date. Delivered notifications are never removed: the one seam removes pending requests too (§5.2).
+    /// be dated at or before the delivery plus `deliverySlack` (a weekly trigger's occurrence that already moved to
+    /// next week is not it; the tombstone of the one that fired is). The repeating interval trigger (`n == 0`) names its
+    /// occurrence through the delivery date. Delivered notifications are never removed: the one seam removes pending
+    /// requests too (§5.2).
     package static func firedOccurrence(for delivered: Identifier, at date: Date, in alarm: ScheduledAlarm,
                                         calendar: Calendar) -> Occurrence? {
         guard delivered.burst == 0 else { return nil }
         let index = delivered.occurrence == 0
             ? Materializer.index(of: date, in: alarm.schedule, scheduledAt: alarm.scheduledAt, calendar: calendar)
             : delivered.occurrence
-        return alarm.occurrences.first { $0.index == index && !$0.fired && $0.date <= date }
+        let latest = date.addingTimeInterval(deliverySlack.seconds)
+        return alarm.occurrences.first { $0.index == index && !$0.fired && $0.date <= latest }
     }
 
     /// The burst siblings `k > 0` of an occurrence (§4.6 step 2).

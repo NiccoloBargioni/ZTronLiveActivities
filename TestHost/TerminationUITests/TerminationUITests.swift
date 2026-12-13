@@ -26,10 +26,12 @@ final class TerminationUITests: XCTestCase {
         let relaunched = app.staticTexts["log"]
         wait(for: [expectation(for: NSPredicate(format: "label CONTAINS %@", "dump:"), evaluatedWith: relaunched)], timeout: 20)
         let label = relaunched.label
-        // The relative order of `.fired` and `.completed` is not asserted: at activation the fire loop and the first
-        // reconciliation both see the due occurrence and may interleave (recorded in the P4 report for the engine).
         XCTAssertEqual(label.components(separatedBy: "termination: fired 1").count - 1, 1, "exactly one .fired, got: \(label)")
         XCTAssertTrue(label.contains("termination: completed"), "the one-shot completes: \(label)")
+        // `.fired` precedes `.completed` (§4.6): the first reconciliation runs to its end before the fire loop starts.
+        if let fired = label.range(of: "termination: fired 1"), let completed = label.range(of: "termination: completed") {
+            XCTAssertLessThan(fired.lowerBound, completed.lowerBound, ".fired must precede .completed: \(label)")
+        }
         XCTAssertFalse(label.contains("ringing"), "a discovered fire does not ring: \(label)")
         XCTAssertTrue(label.contains("dump: tickets [] delivered [\"ztron.termination.1.0\"] pending []"),
                       "no ticket, one delivered record, nothing pending: \(label)")

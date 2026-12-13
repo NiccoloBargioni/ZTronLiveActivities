@@ -55,7 +55,9 @@ import Testing
         let second = periodic.occurrences[1]
         let delivered = Reconciler.Identifier(id: "p", occurrence: 2, burst: 0)
         #expect(Reconciler.firedOccurrence(for: delivered, at: second.date.addingTimeInterval(1), in: periodic, calendar: Fixtures.rome) == second)
-        #expect(Reconciler.firedOccurrence(for: delivered, at: second.date.addingTimeInterval(-1), in: periodic, calendar: Fixtures.rome) == nil)
+        // A calendar trigger fires on the whole second, so a delivery up to `deliverySlack` early is this occurrence.
+        #expect(Reconciler.firedOccurrence(for: delivered, at: second.date.addingTimeInterval(-0.6), in: periodic, calendar: Fixtures.rome) == second)
+        #expect(Reconciler.firedOccurrence(for: delivered, at: second.date.addingTimeInterval(-1.5), in: periodic, calendar: Fixtures.rome) == nil)
         #expect(Reconciler.firedOccurrence(for: delivered, at: second.date, in: periodic.marking(fired: 2), calendar: Fixtures.rome) == nil)
         let sibling = Reconciler.Identifier(id: "p", occurrence: 2, burst: 1)
         #expect(Reconciler.firedOccurrence(for: sibling, at: second.date, in: periodic, calendar: Fixtures.rome) == nil)

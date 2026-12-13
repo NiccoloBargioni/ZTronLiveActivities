@@ -39,16 +39,18 @@ jobs:
         run: scripts/coverage-gate.sh ZTronLiveActivitiesCore 100 100
 
   # SPEC §12.2 job 2, the min-OS simulator leg, from P4: the xcodegen test host runs the hosted T-SYS suites on iPhone 16
-  # (iOS 18.2). The package needs Xcode ≥ 26 (§2.2, AlarmKit); the selected Xcode must also carry an iOS 18.2 runtime.
+  # (iOS 18.2). The package needs Xcode ≥ 26 (§2.2, AlarmKit), so the newest Xcode 26 is selected and the 18.2 runtime is
+  # downloaded when the image lacks it.
   sim-min:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
-      - name: Select Xcode
+      - name: Select the newest Xcode 26 and make sure the iOS 18.2 runtime is installed
         run: |
-          if [ -d /Applications/Xcode_16.2.app ]; then sudo xcode-select -s /Applications/Xcode_16.2.app; fi
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           xcodebuild -version
+          xcrun simctl list runtimes | grep -q 'iOS 18.2' || sudo xcodebuild -downloadPlatform iOS -buildVersion 18.2
       - name: Install xcodegen (SPEC §13.1 rule 8, the one allowed tool)
         run: brew install xcodegen
       - name: Generate the test host

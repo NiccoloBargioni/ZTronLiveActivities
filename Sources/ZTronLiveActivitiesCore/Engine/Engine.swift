@@ -47,9 +47,11 @@ package actor Engine<Services: AlarmServices> {
         if let failure = loaded.failure { emit(.failed(failure), for: RegistryStore.sentinelID) }
         isActivated = true
         services.notifications.registerCategories()
-        startScheduler()
         startObservers()
+        // §4.6 runs to the end before the fire loop starts: a due occurrence restored from the registry is then
+        // discovered (`.fired` at its delivery date) and completed by reconciliation alone, never raced by the loop.
         await runReconciliation()
+        startScheduler()
     }
 
     /// Stops the scheduler and the observers and finishes every event stream; `schedule` throws `.notActivated` again.
