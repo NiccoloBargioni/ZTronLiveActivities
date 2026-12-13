@@ -2,8 +2,9 @@
 # (the .xcodeproj is git-ignored), then
 #   xcodebuild test -project TestHost/ZTronTestHost.xcodeproj -scheme ZTronTestHost \
 #     -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.2' -parallel-testing-enabled NO -jobs 3
-# Scheme order: the grant UI test (taps Allow on the notification permission alert) → the hosted unit tests
-# (Tests/ZTronLiveActivitiesTests, T-SYS-1…4, 6…8, budget) → the termination UI test (T-SYS-5).
+# Scheme order: the grant UI test (taps Allow on the notification permission alert, and on the AlarmKit alert on
+# iOS 26) → the hosted unit tests (Tests/ZTronLiveActivitiesTests, T-SYS-1…4, 6…8, budget; T-AK-1…3 on 26.4) → the
+# termination UI test (T-SYS-5). On 26.4 the destination is 'platform=iOS Simulator,name=iPhone 17,OS=26.4'.
 name: ZTronTestHost
 options:
   bundleIdPrefix: com.ztron.liveactivities
@@ -43,6 +44,8 @@ targets:
         CFBundleDisplayName: ZTronTestHost
         UILaunchScreen: {}
         NSSupportsLiveActivities: true
+        # Rung A (SPEC §6.3, Appendix D step 2): the engine asks AlarmKit only when the key is declared.
+        NSAlarmKitUsageDescription: The test host schedules alarms through AlarmKit on iOS 26.
         UIBackgroundModes: [audio]
         ZTronLiveActivitiesURLScheme: ztrontesthost
         CFBundleURLTypes:
@@ -51,6 +54,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ztron.liveactivities.testhost
+        # The E-2 probe (`--alarmkit-probe`) reaches the rung's package-level sound override (Appendix C-17).
+        OTHER_SWIFT_FLAGS: -package-name ztronliveactivities
   ZTronLiveActivitiesHostedTests:
     type: bundle.unit-test
     platform: iOS

@@ -17,19 +17,37 @@ enum TestHostEnvironment {
         guard isHosted else { return false }
         return await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .authorized
     }
+
+    /// The 26.4 leg: AlarmKit exists (rung A, T-AK-*).
+    static var isIOS26: Bool {
+        if #available(iOS 26.0, *) { return true }
+        return false
+    }
 }
 
-/// One engine over the real rungs (`NotificationRung`, `AudioRinger`) and a fresh container inside the test host's
-/// own container (`tmp/ztron-sys-<uuid>`), so `Library/Sounds` and the registry never touch the host app's.
+/// One engine over the real rungs (`NotificationRung`, `AudioRinger`, and `AlarmKitRung` when `alarmKit` is asked for)
+/// and a fresh container inside the test host's own container (`tmp/ztron-sys-<uuid>`), so `Library/Sounds`, the
+/// registry and the AlarmKit id map never touch the host app's.
+///
+/// The host declares `NSAlarmKitUsageDescription` (P6), so on the 26.4 leg an alarm-grade one-shot would take rung A
+/// (D-1); the T-SYS suites pin rungs C/D/E by dropping the key from their manifest, and the T-AK suites keep it.
 struct SystemHarness: Sendable {
     let root: URL
     let services: SystemServices
     let engine: Engine<SystemServices>
 
-    init() {
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("ztron-sys-\(UUID().uuidString)", isDirectory: true)
-        services = SystemServices(bundle: .main, storageURL: root)
+    init(alarmKit: Bool = false, root: URL? = nil) {
+        self.root = root ?? FileManager.default.temporaryDirectory.appendingPathComponent("ztron-sys-\(UUID().uuidString)", isDirectory: true)
+        services = SystemServices(bundle: .main, manifest: Self.manifest(alarmKit: alarmKit), storageURL: self.root)
         engine = Engine(services: services)
+    }
+
+    /// The host's manifest, with `hasAlarmKitUsageDescription` as asked.
+    static func manifest(alarmKit: Bool) -> HostManifest {
+        let host = HostManifest(bundle: .main)
+        return HostManifest(supportsLiveActivities: host.supportsLiveActivities, hasAlarmKitUsageDescription: alarmKit,
+                            hasFocusUsageDescription: host.hasFocusUsageDescription, hasAudioBackgroundMode: host.hasAudioBackgroundMode,
+                            urlScheme: host.urlScheme, appGroup: host.appGroup)
     }
 
     /// The public value over this engine.
@@ -49,8 +67,8 @@ struct SystemHarness: Sendable {
 
 /// Runs `body` on a fresh, activated harness; cancels everything, silences the ringer, clears the center and removes the
 /// container afterwards. The hosted suites are serialized: they share one notification center.
-func withSystemHarness(_ body: (SystemHarness) async throws -> Void) async throws {
-    let harness = SystemHarness()
+func withSystemHarness(alarmKit: Bool = false, _ body: (SystemHarness) async throws -> Void) async throws {
+    let harness = SystemHarness(alarmKit: alarmKit)
     await harness.engine.activate()
     var failure: Error?
     do {

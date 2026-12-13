@@ -24,6 +24,9 @@ package actor Engine<Services: AlarmServices> {
     var foreground = true
     var keepAliveOn = false
     var lastAudibility: Audibility?
+    /// Digests of sounds prepared by placements still awaiting the system (§4.4 rule 6 spares them: the registry does
+    /// not hold their alarms yet), counted per digest.
+    var placing: [String: Int] = [:]
     var ring: Scheduler.Ring?
     var schedulerTask: Task<Void, Never>?
     var sleeper: Task<Void, Error>?

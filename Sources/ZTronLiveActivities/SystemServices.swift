@@ -5,7 +5,7 @@ import ZTronLiveActivitiesCore
 /// The system conformance of every seam (SPEC §5.7): the rungs, the presenter, the ringer, the probes, the clock, and
 /// the notification delegate object the engine must own (§2.1, §7.1).
 package struct SystemServices: AlarmServices {
-    package let clock = SystemClockBackend()
+    package let clock: SystemClockBackend
     package let notifications = NotificationRung()
     package let activities: ActivityKitPresenter
     package let ringer: AudioRinger
@@ -26,6 +26,7 @@ package struct SystemServices: AlarmServices {
         self.manifest = manifest
         activities = ActivityKitPresenter(manifest: manifest)
         self.storageURL = storageURL ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+        clock = SystemClockBackend(storageURL: self.storageURL)
         appGroupURL = manifest.appGroup.flatMap {
             FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0)
         }

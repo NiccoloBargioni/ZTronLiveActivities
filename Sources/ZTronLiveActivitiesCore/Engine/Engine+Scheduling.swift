@@ -26,6 +26,8 @@ extension Engine {
         if index(of: alarm.id) != nil { await cancel(alarm.id, finishing: false) }
         await removeStaleRequests(of: alarm.id)
         let asset = try SoundPipeline.prepare(alarm.sound, in: sounds)
+        placing[asset.digest, default: 0] += 1
+        defer { placing[asset.digest] = placing[asset.digest].map { $0 - 1 } }
         let authorization = await authorization()
         let rungs = Ladder.eligibleRungs(for: alarm, authorization: authorization, clockRung: await services.clock.rung,
                                          criticalAlerts: criticalAlerts)

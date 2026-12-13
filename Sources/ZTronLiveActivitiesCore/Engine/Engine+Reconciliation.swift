@@ -95,10 +95,11 @@ extension Engine {
         }
     }
 
-    /// Step (6): sound files no alarm references are deleted (§4.4 rule 6).
+    /// Step (6): sound files no alarm references are deleted (§4.4 rule 6); a placement in flight keeps its files.
     private func collectSounds() {
         do {
-            try sounds.removeUnreferenced(keeping: Set(registry.alarms.map(\.asset.digest)))
+            let referenced = Set(registry.alarms.map(\.asset.digest)).union(placing.compactMap { $0.value > 0 ? $0.key : nil })
+            try sounds.removeUnreferenced(keeping: referenced)
         } catch {
             emit(.failed(AlarmError.wrapping(error)), for: RegistryStore.sentinelID)
         }

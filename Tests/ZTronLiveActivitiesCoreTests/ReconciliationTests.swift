@@ -226,6 +226,30 @@ import Testing
         }
     }
 
+    /// A reconciliation interleaving with a placement (the app comes to the foreground, or `activate()` is still
+    /// reconciling, while `schedule` awaits the system) must spare the sound the placement just prepared: the
+    /// registry does not hold the alarm yet, so the engine keeps the digests of placements in flight (P6, the E-2
+    /// probe found `Library/Sounds` emptied under a rung-A alarm scheduled right after `activate()`).
+    @Test func soundGarbageCollectionSparesPlacementsInFlight() async throws {
+        try await withHarness { h in
+            h.notifications.addGate.close(parking: 1)
+            let placing = Task { try await h.engine.schedule(.countdown("pcm", .minutes(1)).sound(Harness.pcm()), keepAlive: false, criticalAlerts: false) }
+            await h.notifications.addGate.awaitParked()
+            await h.engine.reconcile()
+            h.notifications.addGate.open()
+            let ticket = try await placing.value
+            guard case .prepared(let asset) = ticket.alarm.sound else { Issue.record("expected a prepared asset"); return }
+            let store = SoundStore(storageURL: h.root)
+            #expect(store.exists(store.notificationURL(for: asset.digest)) && store.exists(store.playbackURL(for: asset.digest)))
+            // Once placed, the alarm itself keeps the files; a cancelled alarm's files go at the next reconciliation.
+            await h.engine.reconcile()
+            #expect(store.exists(store.notificationURL(for: asset.digest)) && store.exists(store.playbackURL(for: asset.digest)))
+            await h.engine.cancel("pcm")
+            await h.engine.reconcile()
+            #expect(!store.exists(store.notificationURL(for: asset.digest)) && !store.exists(store.playbackURL(for: asset.digest)))
+        }
+    }
+
     @Test func soundGarbageCollectionRunsAtReconciliation() async throws {
         try await withHarness { h in
             let ticket = try await h.engine.schedule(.countdown("pcm", .minutes(1)).sound(Harness.pcm()), keepAlive: false, criticalAlerts: false)

@@ -6,7 +6,10 @@ import ZTronLiveActivitiesCore
 /// The P4 test host (SPEC §13.2, Appendix C-12): Appendix D's `activate()` in `App.init`, an on-screen log of every
 /// engine event, and launch arguments the UI tests drive: `--request-authorization` (prompts once and logs the result),
 /// `--schedule <seconds>` (a chime countdown with id `termination`, T-SYS-5), `--pending-count` (shows the center's
-/// pending request count after every event), `--dump` (tickets, delivered and pending identifiers 1.5 s after launch).
+/// pending request count after every event), `--dump` (tickets, delivered and pending identifiers 1.5 s after launch),
+/// `--alarmkit-probe <seconds>` (Appendix E-2: an alarm-grade countdown on rung A with a `.pcm` sine whose
+/// `ztron-<digest>.caf` lands in `Library/Sounds`, forced to the A1 placement `.named("ztron-<digest>.caf")`; add
+/// `--without-extension` for `.named("ztron-<digest>")`; the log shows the configuration the rung used).
 @main
 struct TestHostApp: App {
     private let lines: AsyncStream<String>
@@ -46,7 +49,11 @@ enum LaunchArguments {
     static func handle(_ arguments: [String], center: AlarmCenter, log: AsyncStream<String>.Continuation) async {
         if arguments.contains("--request-authorization") {
             let authorization = await center.requestAuthorization()
-            log.yield("authorization: \(authorization.notifications)")
+            log.yield("authorization: \(authorization.notifications) alarms: \(authorization.alarms)")
+        }
+        if let position = arguments.firstIndex(of: "--alarmkit-probe"), position + 1 < arguments.count,
+           let seconds = Double(arguments[position + 1]) {
+            await alarmKitProbe(seconds: seconds, withoutExtension: arguments.contains("--without-extension"), center: center, log: log)
         }
         if arguments.contains("--dump") {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -61,6 +68,26 @@ enum LaunchArguments {
             let alarm = Alarm.countdown("termination", .seconds(seconds)).titled("T-SYS-5").subtitled("termination leg")
             await schedule(alarm, through: center, log: log)
         }
+    }
+
+    /// Appendix E-2 (SPEC §7.2): the rung's sound placement is forced to A1 through the services' `AlarmKitIDStore`
+    /// (package access, Appendix C-17), a 3 s sine is prepared (its notification variant is `Library/Sounds/ztron-<digest>.caf`),
+    /// the countdown is scheduled alarm-grade so the ladder takes rung A, and the configuration the rung handed to
+    /// `AlarmManager.schedule` is logged. On 18.2 the ladder has no rung A and the log shows `scheduled notification`.
+    private static func alarmKitProbe(seconds: Double, withoutExtension: Bool, center: AlarmCenter,
+                                      log: AsyncStream<String>.Continuation) async {
+        let store = SystemEngine.services.clock.alarmKitIDs
+        await store.overrideSound(withoutExtension ? .librarySoundsWithoutExtension : .librarySounds)
+        let track = PCMTrack.mono().appendingSine(frequency: 660, duration: .seconds(0.4))
+            .appendingSilence(.seconds(0.1)).appendingSine(frequency: 880, duration: .seconds(0.4)).repeated(3)
+        let alarm = Alarm.countdown("e2-probe", .seconds(seconds)).sound(.pcm(track)).ringsUntilStopped()
+            .titled("E-2 probe").subtitled(withoutExtension ? "named without extension" : "named with .caf")
+        await schedule(alarm, through: center, log: log)
+        if let ticket = await center.ticket("e2-probe"), case .prepared(let asset) = ticket.alarm.sound {
+            let sounds = FileManager.default.fileExists(atPath: NSHomeDirectory() + "/Library/Sounds/" + (asset.notificationFileName ?? "-"))
+            log.yield("probe: asset \(asset.notificationFileName ?? "-") in Library/Sounds \(sounds) rung \(ticket.delivery.rung)")
+        }
+        log.yield("probe: configuration \(await store.lastScheduledConfiguration ?? "none (the rung was not used)")")
     }
 
     /// `activate()` is fire-and-forget; a schedule that arrives first is retried.

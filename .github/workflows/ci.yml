@@ -1,6 +1,6 @@
 # SPEC §12.2. P0 wires the ban-grep and the host Core gate (jobs 6 and 1); P4 adds the min-OS simulator leg (job 2),
-# P6 the latest leg (job 3), P8 the binary-strings job (8), P9 the newest-toolchain, API-surface and TSan legs (4, 7, 9)
-# and the external-conformer build (5). Every job has a timeout: a hung simulator would otherwise bill macOS minutes.
+# P6 the latest leg (job 3, sim-latest), P8 the binary-strings job (8), P9 the newest-toolchain, API-surface and TSan
+# legs (4, 7, 9) and the external-conformer build (5). Every job has a timeout: a hung simulator would otherwise bill macOS minutes.
 name: CI
 
 on:
@@ -73,3 +73,37 @@ jobs:
         run: >
           xcodebuild test -project TestHost/ZTronTestHost.xcodeproj -scheme ZTronTestHost
           -destination 'platform=iOS Simulator,name=${{ matrix.device }},OS=18.2' -parallel-testing-enabled NO -jobs 3
+
+  # SPEC §12.2 job 3, the latest simulator leg, from P6: iPhone 17 on the newest installed iOS 26 runtime (locally
+  # 26.4.1; xcodebuild wants the runtime's full version string, so it is read from `simctl`). The package scheme runs
+  # the 26-only mapping tests (AlarmKit attributes, the rung's pure mapping); the test host grants notifications and
+  # AlarmKit through its UI test and runs T-AK-1…3 against the real `AlarmManager`.
+  sim-latest:
+    runs-on: macos-15
+    timeout-minutes: 90
+    name: sim-latest (iPhone 17)
+    steps:
+      - uses: actions/checkout@v5
+      - name: Select the newest Xcode 26 and find its newest iOS 26 runtime
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          xcodebuild -version
+          version="$(xcrun simctl list runtimes | sed -n 's/^iOS \(26\.[0-9.]*\) .*/\1/p' | sort -V | tail -1)"
+          test -n "$version"
+          echo "IOS_LATEST=$version" >> "$GITHUB_ENV"
+      - name: Install xcodegen (SPEC §13.1 rule 8, the one allowed tool)
+        run: brew install xcodegen
+      - name: Generate the test host
+        run: xcodegen generate --spec TestHost/project.yml
+      - name: Package scheme, build for testing
+        run: >
+          xcodebuild build-for-testing -scheme ZTronLiveActivities-Package
+          -destination "platform=iOS Simulator,name=iPhone 17,OS=${IOS_LATEST}" -jobs 3
+      - name: Package scheme, test without building (26-only mapping tests included)
+        run: >
+          xcodebuild test-without-building -scheme ZTronLiveActivities-Package
+          -destination "platform=iOS Simulator,name=iPhone 17,OS=${IOS_LATEST}" -jobs 3
+      - name: Hosted simulator tests through the test host (G6, T-AK-1…3 on rung A)
+        run: >
+          xcodebuild test -project TestHost/ZTronTestHost.xcodeproj -scheme ZTronTestHost
+          -destination "platform=iOS Simulator,name=iPhone 17,OS=${IOS_LATEST}" -parallel-testing-enabled NO -jobs 3
