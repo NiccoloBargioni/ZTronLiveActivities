@@ -9,17 +9,21 @@ import ZTronLiveActivitiesCore
 /// pending request count after every event), `--dump` (tickets, delivered and pending identifiers 1.5 s after launch),
 /// `--alarmkit-probe <seconds>` (Appendix E-2: an alarm-grade countdown on rung A with a `.pcm` sine whose
 /// `ztron-<digest>.caf` lands in `Library/Sounds`, forced to the A1 placement `.named("ztron-<digest>.caf")`; add
-/// `--without-extension` for `.named("ztron-<digest>")`; the log shows the configuration the rung used).
+/// `--without-extension` for `.named("ztron-<digest>")`; the log shows the configuration the rung used),
+/// `--silent-probe <count>` (Appendix E-1: `count` raw measurements of the Silent Mode probe, min/median/max, and the
+/// precondition that blocks `probe()` here, if any), `--ui` (P7: the §9 modifiers screen, `ModifiersView`).
 @main
 struct TestHostApp: App {
     private let lines: AsyncStream<String>
     private let showsPending: Bool
+    private let showsModifiers: Bool
 
     init() {
         let (stream, continuation) = AsyncStream<String>.makeStream(bufferingPolicy: .unbounded)
         lines = stream
         let arguments = CommandLine.arguments
         showsPending = arguments.contains("--pending-count")
+        showsModifiers = arguments.contains("--ui")
         let center = AlarmCenter.system
         // The subscription must exist before `activate()` reconciles, or a cold-start `.fired` (a notification delivered
         // while the app was dead) is emitted to nobody. The main actor is busy launching, so a main-actor task would
@@ -39,8 +43,13 @@ struct TestHostApp: App {
 
     var body: some Scene {
         WindowGroup {
-            LogView(lines: lines, showsPending: showsPending)
-                .onOpenURL { _ = AlarmCenter.system.handle($0) }
+            if showsModifiers {
+                ModifiersView(lines: lines)
+                    .onOpenURL { _ = AlarmCenter.system.handle($0) }
+            } else {
+                LogView(lines: lines, showsPending: showsPending)
+                    .onOpenURL { _ = AlarmCenter.system.handle($0) }
+            }
         }
     }
 }
@@ -54,6 +63,10 @@ enum LaunchArguments {
         if let position = arguments.firstIndex(of: "--alarmkit-probe"), position + 1 < arguments.count,
            let seconds = Double(arguments[position + 1]) {
             await alarmKitProbe(seconds: seconds, withoutExtension: arguments.contains("--without-extension"), center: center, log: log)
+        }
+        if let position = arguments.firstIndex(of: "--silent-probe"), position + 1 < arguments.count,
+           let count = Int(arguments[position + 1]) {
+            await silentProbe(count: count, log: log)
         }
         if arguments.contains("--dump") {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -88,6 +101,24 @@ enum LaunchArguments {
             log.yield("probe: asset \(asset.notificationFileName ?? "-") in Library/Sounds \(sounds) rung \(ticket.delivery.rung)")
         }
         log.yield("probe: configuration \(await store.lastScheduledConfiguration ?? "none (the rung was not used)")")
+    }
+
+    /// Appendix E-1 (SPEC §7.5): `count` raw completion times of the silent system sound in milliseconds (the device
+    /// protocol runs 20 muted and 20 unmuted), with the precondition that stops `probe()` on this host, if any. On the
+    /// simulator the blocker is `simulator` and `probe()` is `.unknown` whatever the times say.
+    private static func silentProbe(count: Int, log: AsyncStream<String>.Continuation) async {
+        let probe = SystemEngine.services.probe.silentMode
+        let blocker = await probe.blocker()
+        var samples: [Double] = []
+        for _ in 0 ..< max(count, 1) {
+            if let span = await SilentModeProbe.measure() { samples.append(span.seconds * 1_000) }
+        }
+        samples.sort()
+        let describe = { (value: Double?) in value.map { String(format: "%.1f", $0) } ?? "-" }
+        let median = samples.isEmpty ? nil : samples[samples.count / 2]
+        log.yield("silent-probe: blocker \(blocker.map { "\($0)" } ?? "none") runs \(samples.count) min \(describe(samples.first)) "
+            + "median \(describe(median)) max \(describe(samples.last)) ms thresholds \(describe(SilentModeProbe.onThreshold.seconds * 1_000))/"
+            + "\(describe(SilentModeProbe.offThreshold.seconds * 1_000)) probe() \(await probe.probe())")
     }
 
     /// `activate()` is fire-and-forget; a schedule that arrives first is retried.

@@ -9,7 +9,7 @@ package struct SystemServices: AlarmServices {
     package let notifications = NotificationRung()
     package let activities: ActivityKitPresenter
     package let ringer: AudioRinger
-    package let probe = SystemAudibilityProbe()
+    package let probe: SystemAudibilityProbe
     package let time = SystemTimeSource()
     package let storageURL: URL
     package let appGroupURL: URL?
@@ -31,6 +31,7 @@ package struct SystemServices: AlarmServices {
             FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0)
         }
         ringer = AudioRinger(keepAliveAllowed: manifest.hasAudioBackgroundMode)
+        probe = SystemAudibilityProbe(ringer: ringer)
         delegate = NotificationDelegate(center: center)
     }
 }
@@ -51,12 +52,15 @@ extension HostManifest {
     }
 }
 
-/// Composes the Silent Mode and Focus probes (SPEC §7.5) into the `AudibilityProbing` seam.
+/// Composes the Silent Mode and Focus probes (SPEC §7.5) into the `AudibilityProbing` seam; the ringer is what the
+/// Silent Mode probe's preconditions read.
 package struct SystemAudibilityProbe: AudibilityProbing {
-    package let silentMode = SilentModeProbe()
+    package let silentMode: SilentModeProbe
     package let focus = FocusProbe()
 
-    package init() {}
+    package init(ringer: AudioRinger? = nil) {
+        silentMode = SilentModeProbe(ringer: ringer)
+    }
 
     package func probe() async -> Audibility {
         Audibility(silentMode: await silentMode.probe(), focus: await focus.probe(), probedAt: Date())

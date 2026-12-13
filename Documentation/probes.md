@@ -70,6 +70,47 @@ the in-process ring was audible through Silent Mode.
 | Rung E (in process, foreground) | | | on | DND | | | |
 | `onAudibilityChange` reported | | | on | DND | | | |
 
-## E-1 Silent-mode thresholds (G7) and E-3 private rung (G8)
+## E-1 Silent-mode thresholds (G7)
 
-Recorded at their gates.
+What is probed: the wall time `AudioServicesPlaySystemSoundWithCompletion` takes to complete the package's 0.5 s
+silent system sound (`ztron-probe-silent.caf`), measured with `DispatchTime` from the play call to the completion
+callback (`SilentModeProbe.measure()`, SPEC §7.5, F-16). A muted ringer completes the sound at once; an unmuted one
+plays it through. The §7.5 rule: ≤ 100 ms ⇒ Silent Mode `.on`, ≥ 350 ms ⇒ `.off`, otherwise `.unknown`
+(`SilentModeProbe.onThreshold` / `offThreshold`, frozen defaults 100 ms / 350 ms pending this measurement,
+Appendix C-23). The probe plays only when its preconditions hold — not on the simulator, the ringer neither ringing
+nor keeping alive, no audio session of ours held — and answers `.unknown` without playing otherwise
+(`SilentModeProbe.blocker()` names the one that stopped it).
+
+Procedure, two devices (one with the ring/silent switch, one with the Action Button; iPhones without a switch expose
+the same Silent Mode through the Action Button, §7.5), app foreground, nothing playing:
+
+1. Build the test host for the device (team set on the app target), muted: launch with `--silent-probe 20`. The log
+   line reads `silent-probe: blocker none runs 20 min <a> median <b> max <c> ms thresholds 100.0/350.0 probe() <answer>`.
+   Copy min/median/max into the "muted" row.
+2. Unmute, launch again with `--silent-probe 20`; copy into the "unmuted" row.
+3. Repeat both on the second device.
+
+Acceptance rule (Appendix E-1): the thresholds must separate the two populations with a margin of at least 100 ms —
+every muted completion ≤ 100 ms and every unmuted completion ≥ 350 ms, with `max(muted) + 100 ms ≤ min(unmuted)`.
+Then the defaults stand and Appendix C-23 is amended with the numbers. If the populations overlap or the margin is
+smaller, the probe is reconfigured to return `.unknown` (Appendix C records the measurement) and the thresholds may
+only move inside the measured gap. T-PRF-8 (§11) additionally bounds the unmuted completion at 700 ms.
+
+| Device, iOS | Switch / Action Button | Ringer | Runs | min ms | median ms | max ms | `probe()` |
+|---|---|---|---|---|---|---|---|
+| | switch | muted | 20 | | | | |
+| | switch | unmuted | 20 | | | | |
+| | Action Button | muted | 20 | | | | |
+| | Action Button | unmuted | 20 | | | | |
+
+Simulator record (2026-12-13, iPhone 16 and iPhone SE (3rd generation) on iOS 18.2, iPhone 17 on iOS 26.4.1, Xcode
+26.4.1): `.unknown` **by precondition** — `SIMULATOR_DEVICE_NAME` is set, so `SilentModeProbe.blocker()` is
+`.simulator` and `probe()` answers `.unknown` without creating or playing a system sound (T-PRB-1,
+`ProbeTests.simulatorProbeIsUnknownWithoutPlaying`, which also bounds the answer inside the sound's duration). The
+composed `Audibility` on every simulator leg is `silentMode .unknown / focus .notAuthorized` (the test host declares no
+`NSFocusStatusUsageDescription`), the value `ModifiersUITests` reads from `onAudibilityChange`. The simulator's raw
+completion times are not a measurement of a ringer and are not recorded as one.
+
+## E-3 Private rung (G8)
+
+Recorded at its gate.

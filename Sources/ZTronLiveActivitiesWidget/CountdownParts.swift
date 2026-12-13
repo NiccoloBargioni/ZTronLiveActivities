@@ -141,15 +141,30 @@ struct Artwork: View {
 }
 
 /// Stop (§8.5, §8.7): `Button(intent:)` on 17+, the deep link on 16.2 … 16.x when the host declares a scheme, nothing
-/// otherwise; absent once the alarm is done.
+/// otherwise; absent once the alarm is done. `prefersIntent` is the 17 gate; T-AVL-1 forces `false` to render the
+/// 16.x link on any runtime (Appendix C-25).
 struct StopControl: View {
     let snapshot: ActivitySnapshot
     let accent: Color
     let compact: Bool
+    let prefersIntent: Bool
+
+    nonisolated init(snapshot: ActivitySnapshot, accent: Color, compact: Bool, prefersIntent: Bool = Self.platformHasIntents) {
+        self.snapshot = snapshot
+        self.accent = accent
+        self.compact = compact
+        self.prefersIntent = prefersIntent
+    }
+
+    /// `true` from iOS 17 (`LiveActivityIntent`, `Button(intent:)`, F-7).
+    nonisolated static var platformHasIntents: Bool {
+        if #available(iOS 17.0, *) { return true }
+        return false
+    }
 
     var body: some View {
         if CountdownDisplay(snapshot).showsStop {
-            if #available(iOS 17.0, *) {
+            if prefersIntent, #available(iOS 17.0, *) {
                 Button(intent: StopAlarmIntent(alarmID: snapshot.alarmID)) { label }
                     .buttonStyle(.borderedProminent)
                     .tint(accent)

@@ -76,6 +76,10 @@ package actor AudioRinger: AlarmRinger {
     /// Whether the keep-alive loop plays right now.
     package var isKeepingAlive: Bool { silence?.isPlaying ?? false }
 
+    /// Whether a session of ours is held: a ring or the keep-alive loop exists, playing or paused by an interruption
+    /// (the Silent Mode probe's precondition, §7.5).
+    package var holdsAudioSession: Bool { player != nil || silence != nil }
+
     // MARK: Session and interruptions
 
     /// After a voice ended: nothing left → the session is released; only the silent loop left after an alarm-grade

@@ -31,6 +31,8 @@ package actor Engine<Services: AlarmServices> {
     var schedulerTask: Task<Void, Never>?
     var sleeper: Task<Void, Error>?
     var observers: [Task<Void, Never>] = []
+    /// The reconciliation a scene activation started and has not finished (§9.2, T-UI-3): later activations join it.
+    var activation: Task<Void, Never>?
 
     package init(services: Services, calendar: Calendar = .autoupdatingCurrent) {
         self.services = services
@@ -73,6 +75,24 @@ package actor Engine<Services: AlarmServices> {
     package func reconcile() async {
         foreground = true
         await runReconciliation()
+    }
+
+    /// The scene became active (§9.2): the host asserts the foreground and one §4.6 reconciliation runs per distinct
+    /// activation. Every §9 modifier calls this when `scenePhase` turns `.active`, so the calls of one activation arrive
+    /// together: a call that finds a reconciliation started here still in flight joins it (awaits the same task)
+    /// instead of starting another; a call after it finished starts a new one. `reconcile()` always runs (Appendix C-21).
+    package func sceneDidActivate() async {
+        foreground = true
+        if let activation {
+            await activation.value
+            return
+        }
+        let task = Task {
+            await runReconciliation()
+            activation = nil
+        }
+        activation = task
+        await task.value
     }
 
     /// The scene's foreground state as the host observes it (P7 modifiers, §6.4 keep-alive). Leaving the foreground
