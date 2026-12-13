@@ -8,16 +8,19 @@ import ZTronLiveActivitiesCore
 /// only in the flags they stamp on the alarms they schedule.
 public struct AlarmCenter: Sendable {
     let engine: Engine<SystemServices>
+    /// The delegate object of the engine's services (§7.1), installed by `activate()`.
+    let delegate: NotificationDelegate
     private(set) var keepAlive = false
     private(set) var criticalAlerts = false
     private(set) var forwarding = false
 
-    init(engine: Engine<SystemServices>) {
+    init(engine: Engine<SystemServices>, delegate: NotificationDelegate) {
         self.engine = engine
+        self.delegate = delegate
     }
 
     /// The center over the one engine of this process (`SystemEngine.shared`, §2.1 exception).
-    public static var system: AlarmCenter { AlarmCenter(engine: SystemEngine.shared) }
+    public static var system: AlarmCenter { AlarmCenter(engine: SystemEngine.shared, delegate: SystemEngine.services.delegate) }
 
     // MARK: Modes
 
@@ -32,8 +35,10 @@ public struct AlarmCenter: Sendable {
 
     // MARK: Lifecycle
 
-    /// Idempotent; call from `App.init` (R-08). Never prompts. P4 wires the delegate and the observers.
+    /// Idempotent; call from `App.init` (R-08). Never prompts. Installs the notification delegate first, before any
+    /// suspension, so a cold start from a notification reaches it (§7.1); a forwarding center leaves the delegate alone.
     public func activate() {
+        if !forwarding { UNUserNotificationCenter.current().delegate = delegate }
         let engine = engine
         Task(priority: .userInitiated) { await engine.activate() }
     }
@@ -129,11 +134,34 @@ public struct AlarmCenter: Sendable {
     /// Handles `<scheme>://ztron-alarm/stop/<id>` (§8.5); false when the URL is not ours. P5.
     public func handle(_ url: URL) -> Bool { false }
 
-    /// For forwarding hosts; true when the notification was ours. P4.
-    public func handle(_ response: UNNotificationResponse) -> Bool { false }
+    /// For forwarding hosts; true when the notification was ours. The Stop action and a dismissal stop the alarm as the
+    /// user (`.stopped(.user)`, the remaining burst leaves the system); the default tap only opens the app, and the
+    /// reconciliation at foreground does the rest. The engine is activated first: a Stop action launches the app in the
+    /// background (F-12), where the registry may not be loaded yet.
+    public func handle(_ response: UNNotificationResponse) -> Bool {
+        guard let id = Self.alarmID(of: response.notification) else { return false }
+        switch response.actionIdentifier {
+        case NotificationRung.stopAction, UNNotificationDismissActionIdentifier:
+            let engine = engine
+            Task(priority: .userInitiated) {
+                await engine.activate()
+                await engine.stop(id, by: .user)
+            }
+        default:
+            break
+        }
+        return true
+    }
 
-    /// For forwarding hosts; `nil` when the notification is not ours. P4.
-    public func presentationOptions(for notification: UNNotification) -> UNNotificationPresentationOptions? { nil }
+    /// For forwarding hosts; `[.banner, .list]` for ours (no `.sound`: rung E plays the full track, §6.4), `nil` otherwise.
+    public func presentationOptions(for notification: UNNotification) -> UNNotificationPresentationOptions? {
+        Self.alarmID(of: notification) == nil ? nil : [.banner, .list]
+    }
+
+    /// The alarm a notification of ours names through `userInfo["ztron.id"]`.
+    static func alarmID(of notification: UNNotification) -> AlarmID? {
+        (notification.request.content.userInfo[Materializer.idKey] as? String).map { AlarmID($0) }
+    }
 
     // MARK: Helpers
 

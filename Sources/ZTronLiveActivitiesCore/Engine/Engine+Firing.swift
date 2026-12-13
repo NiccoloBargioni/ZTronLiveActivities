@@ -56,6 +56,12 @@ extension Engine {
             await afterRing(id: alarm.id, fireDate: occurrence.date, now: now)
             return
         }
+        if !foreground, Ladder.usesNotifications(alarm.delivery.rung), !alarm.ringing.isUntilStopped {
+            // §6.4: background-alive on C/D, the system's notification sound is the one sound of a chime; an alarm-grade
+            // alarm rings (the Clock app's loop) and the extra notification sound is accepted.
+            await afterRing(id: alarm.id, fireDate: occurrence.date, now: now)
+            return
+        }
         if let current = ring {
             // One voice: a later fire takes the ringer from the ring in progress.
             await endRing(source: .nextOccurrence)

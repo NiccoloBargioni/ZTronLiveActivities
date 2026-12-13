@@ -181,13 +181,18 @@ import Testing
     /// T-PRF-4 smoke (SPEC §11): 30 s stereo render + write, printed here and asserted in P9.
     @Test func performanceSmokeThirtySecondStereo() throws {
         try withSandbox { box in
-            let clock = ContinuousClock()
+            // `Date` timing: `ContinuousClock.measure` is iOS 16+, and the package scheme builds this target at the 15 floor.
+            func measure(_ body: () throws -> Void) rethrows -> TimeInterval {
+                let start = Date()
+                try body()
+                return Date().timeIntervalSince(start)
+            }
             var track = PCMTrack.stereo()
-            let render = clock.measure { track = track.appendingSine(frequency: 440, duration: .seconds(30)) }
+            let render = measure { track = track.appendingSine(frequency: 440, duration: .seconds(30)) }
             var asset = SoundAsset.system
-            let write = try clock.measure { asset = try SoundPipeline.prepare(.pcm(track), in: box.store) }
-            let cached = try clock.measure { _ = try SoundPipeline.prepare(.pcm(track), in: box.store) }
-            print("T-PRF-4 smoke: render \(render), prepare (digest + 2 CAF writes) \(write), cached \(cached); budget 300 ms in release, asserted in P9")
+            let write = try measure { asset = try SoundPipeline.prepare(.pcm(track), in: box.store) }
+            let cached = try measure { _ = try SoundPipeline.prepare(.pcm(track), in: box.store) }
+            print("T-PRF-4 smoke: render \(render) s, prepare (digest + 2 CAF writes) \(write) s, cached \(cached) s; budget 300 ms in release, asserted in P9")
             #expect(asset.duration == .seconds(30))
             let written = try SoundSandbox.frameCount(box.store.notificationURL(for: asset.digest))
             #expect(written == Int(29.5 * 44_100))

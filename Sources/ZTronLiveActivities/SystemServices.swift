@@ -2,25 +2,32 @@
 import Foundation
 import ZTronLiveActivitiesCore
 
-/// The system conformance of every seam (SPEC §5.7): the rungs, the presenter, the ringer, the probes, the clock.
+/// The system conformance of every seam (SPEC §5.7): the rungs, the presenter, the ringer, the probes, the clock, and
+/// the notification delegate object the engine must own (§2.1, §7.1).
 package struct SystemServices: AlarmServices {
     package let clock = SystemClockBackend()
     package let notifications = NotificationRung()
     package let activities = ActivityKitPresenter()
-    package let ringer = AudioRinger()
+    package let ringer: AudioRinger
     package let probe = SystemAudibilityProbe()
     package let time = SystemTimeSource()
     package let storageURL: URL
     package let appGroupURL: URL?
     package let manifest: HostManifest
+    /// Installed on `UNUserNotificationCenter.current()` by `AlarmCenter.activate()` unless the center forwards (§7.1).
+    package let delegate: NotificationDelegate
 
-    package init(bundle: Bundle = .main) {
+    /// `storageURL` is the app container unless a test passes a temporary directory; `center` names the `AlarmCenter`
+    /// the delegate answers through, the process-wide one unless a test passes its own.
+    package init(bundle: Bundle = .main, storageURL: URL? = nil, center: @escaping @Sendable () -> AlarmCenter = { .system }) {
         let manifest = HostManifest(bundle: bundle)
         self.manifest = manifest
-        storageURL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+        self.storageURL = storageURL ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
         appGroupURL = manifest.appGroup.flatMap {
             FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0)
         }
+        ringer = AudioRinger(keepAliveAllowed: manifest.hasAudioBackgroundMode)
+        delegate = NotificationDelegate(center: center)
     }
 }
 

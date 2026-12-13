@@ -189,7 +189,10 @@ import Testing
             #expect(h.ringer.keepAliveCalls == [true, false, true, false, true])
             var events = await h.engine.events(of: far).makeAsyncIterator()
             h.time.advance(by: 2 * 3_600)
-            await collect(&events, until: .ringing(occurrence: 1))
+            // §6.4: a chime on rung D fired while the scene is not active leaves its sound to the notification (P4).
+            await collect(&events, until: .fired(occurrence: 1, at: Harness.t0.addingTimeInterval(3 * 3_600)))
+            #expect(await next(&events) == .completed)
+            #expect(h.ringer.rings.isEmpty)
             #expect(h.ringer.keepAliveCalls.last == false)
             await h.engine.reconcile()
             #expect(h.ringer.keepAliveCalls.count == 6)

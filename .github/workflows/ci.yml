@@ -37,3 +37,23 @@ jobs:
       # No ignore regex since P3: every Core file, the engine included, meets the gate.
       - name: Core gate, 100% lines and regions (from G1)
         run: scripts/coverage-gate.sh ZTronLiveActivitiesCore 100 100
+
+  # SPEC §12.2 job 2, the min-OS simulator leg, from P4: the xcodegen test host runs the hosted T-SYS suites on iPhone 16
+  # (iOS 18.2). The package needs Xcode ≥ 26 (§2.2, AlarmKit); the selected Xcode must also carry an iOS 18.2 runtime.
+  sim-min:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Select Xcode
+        run: |
+          if [ -d /Applications/Xcode_16.2.app ]; then sudo xcode-select -s /Applications/Xcode_16.2.app; fi
+          xcodebuild -version
+      - name: Install xcodegen (SPEC §13.1 rule 8, the one allowed tool)
+        run: brew install xcodegen
+      - name: Generate the test host
+        run: xcodegen generate --spec TestHost/project.yml
+      - name: Hosted simulator tests, iPhone 16 (G4)
+        run: >
+          xcodebuild test -project TestHost/ZTronTestHost.xcodeproj -scheme ZTronTestHost
+          -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.2' -parallel-testing-enabled NO -jobs 3

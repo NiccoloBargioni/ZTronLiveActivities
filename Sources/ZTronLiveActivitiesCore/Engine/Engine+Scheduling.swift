@@ -92,7 +92,8 @@ extension Engine {
         await stop(id, by: .host)
     }
 
-    func stop(_ id: AlarmID, by source: StopSource) async {
+    /// `stop` with its `StopSource`: `.user` for the notification Stop action, a dismissal or the Stop intent.
+    package func stop(_ id: AlarmID, by source: StopSource) async {
         guard let position = index(of: id) else { return }
         let alarm = registry.alarms[position]
         let now = services.time.now

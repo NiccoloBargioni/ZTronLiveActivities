@@ -6,3 +6,4 @@
 xcuserdata/
 *.xcresult
 /coverage
+/TestHost/App/Info.plist

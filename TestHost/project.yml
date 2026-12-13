@@ -1,0 +1,116 @@
+# SPEC §13.2 P4 / Appendix C-12: the xcodegen test host. Generate with `xcodegen generate --spec TestHost/project.yml`
+# (the .xcodeproj is git-ignored), then
+#   xcodebuild test -project TestHost/ZTronTestHost.xcodeproj -scheme ZTronTestHost \
+#     -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.2' -parallel-testing-enabled NO -jobs 3
+# Scheme order: the grant UI test (taps Allow on the notification permission alert) → the hosted unit tests
+# (Tests/ZTronLiveActivitiesTests, T-SYS-1…4, 6…8, budget) → the termination UI test (T-SYS-5).
+name: ZTronTestHost
+options:
+  bundleIdPrefix: com.ztron.liveactivities
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+  xcodeVersion: "26.4"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: "YES"
+    GCC_TREAT_WARNINGS_AS_ERRORS: "YES"
+    ENABLE_TESTABILITY: "YES"
+    CODE_SIGN_IDENTITY: ""
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGNING_ALLOWED: "NO"
+    TARGETED_DEVICE_FAMILY: "1"
+packages:
+  ZTronLiveActivities:
+    path: ..
+targets:
+  ZTronTestHost:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+    dependencies:
+      - package: ZTronLiveActivities
+        product: ZTronLiveActivitiesCore
+      - package: ZTronLiveActivities
+        product: ZTronLiveActivities
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: ZTronTestHost
+        UILaunchScreen: {}
+        NSSupportsLiveActivities: true
+        UIBackgroundModes: [audio]
+        ZTronLiveActivitiesURLScheme: ztrontesthost
+        CFBundleURLTypes:
+          - CFBundleURLName: com.ztron.liveactivities.testhost
+            CFBundleURLSchemes: [ztrontesthost]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ztron.liveactivities.testhost
+  ZTronLiveActivitiesHostedTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: ../Tests/ZTronLiveActivitiesTests
+    dependencies:
+      - target: ZTronTestHost
+      - package: ZTronLiveActivities
+        product: ZTronLiveActivitiesCore
+      - package: ZTronLiveActivities
+        product: ZTronLiveActivities
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ztron.liveactivities.testhost.tests
+        # The hosted tests are the package's own test sources: they see `package` declarations as SwiftPM compiles them.
+        OTHER_SWIFT_FLAGS: -package-name ztronliveactivities
+  ZTronTestHostUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: ZTronTestHost
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ztron.liveactivities.testhost.uitests
+        # No intents in a UI test bundle: keeps Xcode's AppIntents metadata processor quiet (zero warnings).
+        LM_SKIP_METADATA_EXTRACTION: "YES"
+  ZTronTestHostTerminationUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: TerminationUITests
+    dependencies:
+      - target: ZTronTestHost
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ztron.liveactivities.testhost.terminationuitests
+        # No intents in a UI test bundle: keeps Xcode's AppIntents metadata processor quiet (zero warnings).
+        LM_SKIP_METADATA_EXTRACTION: "YES"
+schemes:
+  ZTronTestHost:
+    build:
+      targets:
+        ZTronTestHost: all
+        ZTronLiveActivitiesHostedTests: [test]
+        ZTronTestHostUITests: [test]
+        ZTronTestHostTerminationUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - name: ZTronTestHostUITests
+          parallelizable: false
+          randomExecutionOrder: false
+        - name: ZTronLiveActivitiesHostedTests
+          parallelizable: false
+          randomExecutionOrder: false
+        - name: ZTronTestHostTerminationUITests
+          parallelizable: false
+          randomExecutionOrder: false
