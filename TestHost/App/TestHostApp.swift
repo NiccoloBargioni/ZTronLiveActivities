@@ -37,6 +37,7 @@ struct TestHostApp: App {
     var body: some Scene {
         WindowGroup {
             LogView(lines: lines, showsPending: showsPending)
+                .onOpenURL { _ = AlarmCenter.system.handle($0) }
         }
     }
 }

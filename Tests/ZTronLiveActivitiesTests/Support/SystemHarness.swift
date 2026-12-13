@@ -33,7 +33,7 @@ struct SystemHarness: Sendable {
     }
 
     /// The public value over this engine.
-    var center: AlarmCenter { AlarmCenter(engine: engine, delegate: services.delegate) }
+    var center: AlarmCenter { AlarmCenter(engine: engine, services: services) }
 
     var notificationCenter: UNUserNotificationCenter { .current() }
 

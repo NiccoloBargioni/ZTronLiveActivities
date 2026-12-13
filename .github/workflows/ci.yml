@@ -38,12 +38,18 @@ jobs:
       - name: Core gate, 100% lines and regions (from G1)
         run: scripts/coverage-gate.sh ZTronLiveActivitiesCore 100 100
 
-  # SPEC §12.2 job 2, the min-OS simulator leg, from P4: the xcodegen test host runs the hosted T-SYS suites on iPhone 16
-  # (iOS 18.2). The package needs Xcode ≥ 26 (§2.2, AlarmKit), so the newest Xcode 26 is selected and the 18.2 runtime is
-  # downloaded when the image lacks it.
+  # SPEC §12.2 job 2, the min-OS simulator leg, from P4: the xcodegen test host runs the hosted T-SYS and T-ACT-1 suites,
+  # and the package scheme runs the Activity and Widget bundles (P5, G5), on both 18.2 devices: iPhone 16 (Dynamic
+  # Island) and iPhone SE (3rd generation) (no island, R-09). The package needs Xcode ≥ 26 (§2.2, AlarmKit), so the
+  # newest Xcode 26 is selected and the 18.2 runtime is downloaded when the image lacks it.
   sim-min:
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        device: ["iPhone 16", "iPhone SE (3rd generation)"]
+    name: sim-min (${{ matrix.device }})
     steps:
       - uses: actions/checkout@v5
       - name: Select the newest Xcode 26 and make sure the iOS 18.2 runtime is installed
@@ -55,7 +61,15 @@ jobs:
         run: brew install xcodegen
       - name: Generate the test host
         run: xcodegen generate --spec TestHost/project.yml
-      - name: Hosted simulator tests, iPhone 16 (G4)
+      - name: Package scheme, build for testing (Activity, Widget and unhosted app-module bundles)
+        run: >
+          xcodebuild build-for-testing -scheme ZTronLiveActivities-Package
+          -destination 'platform=iOS Simulator,name=${{ matrix.device }},OS=18.2' -jobs 3
+      - name: Package scheme, test without building
+        run: >
+          xcodebuild test-without-building -scheme ZTronLiveActivities-Package
+          -destination 'platform=iOS Simulator,name=${{ matrix.device }},OS=18.2' -jobs 3
+      - name: Hosted simulator tests through the test host (G4, G5)
         run: >
           xcodebuild test -project TestHost/ZTronTestHost.xcodeproj -scheme ZTronTestHost
-          -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.2' -parallel-testing-enabled NO -jobs 3
+          -destination 'platform=iOS Simulator,name=${{ matrix.device }},OS=18.2' -parallel-testing-enabled NO -jobs 3

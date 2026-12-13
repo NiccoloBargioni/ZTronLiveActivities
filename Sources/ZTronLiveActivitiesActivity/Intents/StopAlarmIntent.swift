@@ -19,10 +19,31 @@ public struct StopAlarmIntent: LiveActivityIntent {
         self.alarmID = alarmID.rawValue
     }
 
-    /// Posts the stop request and returns; P5 adds the wait for `stopHandled` with the §8.5 timeout.
+    /// Posts `stopRequest`, waits for the engine's `stopHandled` with the same id for at most `IntentMailbox.timeout`
+    /// (§8.5: the timeout only means the host forgot `activate()`), and returns `.result()` either way. The observer is
+    /// installed before the request is posted, so the answer cannot be missed. The timeout races the observation against
+    /// `ContinuousClock.sleep`, the one sleep outside `Probes/SystemTimeSource.swift` (Appendix C-14).
     public func perform() async throws -> some IntentResult {
-        NotificationCenter.default.post(name: IntentMailbox.stopRequest, object: nil,
-                                        userInfo: [IntentMailbox.idKey: alarmID])
+        let id = alarmID
+        let center = NotificationCenter.default
+        let answers = AsyncStream<Void> { continuation in
+            // The opaque observer token only travels to `removeObserver`; Foundation does not mark it Sendable.
+            nonisolated(unsafe) let token = center.addObserver(forName: IntentMailbox.stopHandled, object: nil, queue: nil) { note in
+                if note.userInfo?[IntentMailbox.idKey] as? String == id { continuation.yield(()) }
+            }
+            continuation.onTermination = { _ in center.removeObserver(token) }
+        }
+        center.post(name: IntentMailbox.stopRequest, object: nil, userInfo: [IntentMailbox.idKey: id])
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                for await _ in answers { return }
+            }
+            group.addTask {
+                try? await ContinuousClock().sleep(for: .seconds(IntentMailbox.timeout.seconds))
+            }
+            await group.next()
+            group.cancelAll()
+        }
         return .result()
     }
 }

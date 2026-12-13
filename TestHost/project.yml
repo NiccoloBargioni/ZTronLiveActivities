@@ -61,6 +61,8 @@ targets:
       - package: ZTronLiveActivities
         product: ZTronLiveActivitiesCore
       - package: ZTronLiveActivities
+        product: ZTronLiveActivitiesActivity
+      - package: ZTronLiveActivities
         product: ZTronLiveActivities
     settings:
       base:

@@ -27,6 +27,18 @@ public struct ActivitySnapshot: Hashable, Sendable {
     /// The 16.x deep link; `nil` when the host declares no scheme.
     public let stopURL: URL?
 
+    /// Every field as given; what the widget tests render phases from (`.paused` has no `ActivityPhaseSnapshot` form).
+    package init(alarmID: AlarmID, title: String, subtitle: String, artworkName: String?, phase: ActivityPhase,
+                 isStale: Bool, stopURL: URL?) {
+        self.alarmID = alarmID
+        self.title = title
+        self.subtitle = subtitle
+        self.artworkName = artworkName
+        self.phase = phase
+        self.isStale = isStale
+        self.stopURL = stopURL
+    }
+
     @available(iOS 16.2, *)
     public init(attributes: TimerActivityAttributes, state: TimerActivityAttributes.ContentState, isStale: Bool) {
         alarmID = attributes.alarmID
@@ -60,9 +72,12 @@ public struct ActivitySnapshot: Hashable, Sendable {
         stopURL = nil
     }
 
-    /// The artwork stored with `AlarmCenter.storeArtwork(_:named:)`, decoded through ImageIO from the App Group;
-    /// `nil` when absent or when no group is declared. P5.
-    public func artwork(maxPixels: Int = 512) -> CGImage? { nil }
+    /// The artwork stored with `AlarmCenter.storeArtwork(_:named:)`, decoded through ImageIO from the App Group the
+    /// running process declares in its own `Info.plist` (`ArtworkStore.main`); `nil` without a name, a group or a file.
+    public func artwork(maxPixels: Int = 512) -> CGImage? {
+        guard let artworkName, let store = ArtworkStore.main else { return nil }
+        return store.image(named: artworkName, maxPixels: maxPixels)
+    }
 }
 
 extension ActivityPhase {

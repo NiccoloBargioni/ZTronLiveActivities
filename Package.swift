@@ -43,7 +43,9 @@ let package = Package(
         ),
         .testTarget(name: "ZTronLiveActivitiesCoreTests", dependencies: ["ZTronLiveActivitiesCore"], swiftSettings: strict),
         .testTarget(name: "ZTronLiveActivitiesActivityTests", dependencies: ["ZTronLiveActivitiesActivity"], swiftSettings: strict),
-        .testTarget(name: "ZTronLiveActivitiesWidgetTests", dependencies: ["ZTronLiveActivitiesWidget"], swiftSettings: strict),
-        .testTarget(name: "ZTronLiveActivitiesTests", dependencies: ["ZTronLiveActivities"], swiftSettings: strict),
+        .testTarget(name: "ZTronLiveActivitiesWidgetTests", dependencies: ["ZTronLiveActivitiesWidget", "ZTronLiveActivitiesActivity"],
+                    swiftSettings: strict),
+        .testTarget(name: "ZTronLiveActivitiesTests", dependencies: ["ZTronLiveActivities", "ZTronLiveActivitiesActivity"],
+                    swiftSettings: strict),
     ]
 )

@@ -1,4 +1,5 @@
 #if os(iOS)
+import ActivityKit
 import Foundation
 import Testing
 import UserNotifications
@@ -14,7 +15,13 @@ struct SystemAuthorizationTests {
             let authorization = await h.engine.authorization()
             #expect(Date().timeIntervalSince(start) < 1)
             #expect(authorization.notifications == .authorized && authorization.bestRung == .notification)
-            #expect(authorization.alarms == .unavailable && authorization.liveActivities == .unavailable)
+            #expect(authorization.alarms == .unavailable)
+            // The host declares NSSupportsLiveActivities: from P5 the presenter reports what the simulator allows (16.2+).
+            if #available(iOS 16.2, *) {
+                #expect(authorization.liveActivities == (ActivityAuthorizationInfo().areActivitiesEnabled ? .authorized : .denied))
+            } else {
+                #expect(authorization.liveActivities == .unavailable)
+            }
             let settings = await h.notificationCenter.notificationSettings()
             #expect(settings.criticalAlertSetting == .notSupported && authorization.criticalAlerts == .unavailable)
             #expect(authorization.timeSensitive == NotificationRung.status(settings.timeSensitiveSetting))

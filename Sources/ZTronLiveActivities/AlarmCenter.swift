@@ -2,25 +2,30 @@
 import CoreGraphics
 import Foundation
 import UserNotifications
+import ZTronLiveActivitiesActivity
 import ZTronLiveActivitiesCore
 
 /// The public value that fronts the engine (SPEC §6.2). Copies made by the mode verbs share the engine and differ
 /// only in the flags they stamp on the alarms they schedule.
 public struct AlarmCenter: Sendable {
     let engine: Engine<SystemServices>
-    /// The delegate object of the engine's services (§7.1), installed by `activate()`.
-    let delegate: NotificationDelegate
+    /// The services the engine was built over: the delegate object `activate()` installs (§7.1), the host manifest the
+    /// deep link needs and the App Group the artwork goes to (the engine's own copy is actor-isolated).
+    let services: SystemServices
     private(set) var keepAlive = false
     private(set) var criticalAlerts = false
     private(set) var forwarding = false
 
-    init(engine: Engine<SystemServices>, delegate: NotificationDelegate) {
+    init(engine: Engine<SystemServices>, services: SystemServices) {
         self.engine = engine
-        self.delegate = delegate
+        self.services = services
     }
 
+    /// The delegate object of the engine's services (§7.1), installed by `activate()`.
+    var delegate: NotificationDelegate { services.delegate }
+
     /// The center over the one engine of this process (`SystemEngine.shared`, §2.1 exception).
-    public static var system: AlarmCenter { AlarmCenter(engine: SystemEngine.shared, delegate: SystemEngine.services.delegate) }
+    public static var system: AlarmCenter { AlarmCenter(engine: SystemEngine.shared, services: SystemEngine.services) }
 
     // MARK: Modes
 
@@ -126,13 +131,27 @@ public struct AlarmCenter: Sendable {
         get async { await engine.authorization() }
     }
 
-    /// Writes `Artwork/<name>.png` to the App Group, longest side capped at 512 px; throws `.backend` without a group. P5.
+    /// Writes `Artwork/<name>.png` to the App Group (`ZTronLiveActivitiesAppGroup`), longest side capped at 512 px,
+    /// atomically; `name` is kept as `Alarm.artwork(_:)` keeps it (clipped to 64 characters). Throws `.backend` without a
+    /// group, for an empty name or one holding a `/`, and for any failing CoreGraphics or ImageIO step (R-28).
     public func storeArtwork(_ image: CGImage, named name: String) throws {
-        throw AlarmError.backend("artwork storage arrives at P5")
+        guard let group = services.appGroupURL else {
+            throw AlarmError.backend("no App Group is declared (ZTronLiveActivitiesAppGroup)")
+        }
+        try ArtworkStore(appGroupURL: group).write(image, named: name)
     }
 
-    /// Handles `<scheme>://ztron-alarm/stop/<id>` (§8.5); false when the URL is not ours. P5.
-    public func handle(_ url: URL) -> Bool { false }
+    /// Handles `<scheme>://ztron-alarm/stop/<id>` (§8.5), the 16.x Stop link, as the user's stop; `false` when the URL
+    /// is not ours. The engine is activated first, as for the notification Stop action.
+    public func handle(_ url: URL) -> Bool {
+        guard let id = StopLink.alarmID(in: url, scheme: services.manifest.urlScheme) else { return false }
+        let engine = engine
+        Task(priority: .userInitiated) {
+            await engine.activate()
+            await engine.stop(id, by: .user)
+        }
+        return true
+    }
 
     /// For forwarding hosts; true when the notification was ours. The Stop action and a dismissal stop the alarm as the
     /// user (`.stopped(.user)`, the remaining burst leaves the system); the default tap only opens the app, and the

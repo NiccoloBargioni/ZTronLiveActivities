@@ -7,7 +7,7 @@ import ZTronLiveActivitiesCore
 package struct SystemServices: AlarmServices {
     package let clock = SystemClockBackend()
     package let notifications = NotificationRung()
-    package let activities = ActivityKitPresenter()
+    package let activities: ActivityKitPresenter
     package let ringer: AudioRinger
     package let probe = SystemAudibilityProbe()
     package let time = SystemTimeSource()
@@ -18,10 +18,13 @@ package struct SystemServices: AlarmServices {
     package let delegate: NotificationDelegate
 
     /// `storageURL` is the app container unless a test passes a temporary directory; `center` names the `AlarmCenter`
-    /// the delegate answers through, the process-wide one unless a test passes its own.
-    package init(bundle: Bundle = .main, storageURL: URL? = nil, center: @escaping @Sendable () -> AlarmCenter = { .system }) {
-        let manifest = HostManifest(bundle: bundle)
+    /// the delegate answers through, the process-wide one unless a test passes its own; `manifest` replaces what
+    /// `bundle` declares, so a test can declare a scheme or drop the App Group.
+    package init(bundle: Bundle = .main, manifest: HostManifest? = nil, storageURL: URL? = nil,
+                 center: @escaping @Sendable () -> AlarmCenter = { .system }) {
+        let manifest = manifest ?? HostManifest(bundle: bundle)
         self.manifest = manifest
+        activities = ActivityKitPresenter(manifest: manifest)
         self.storageURL = storageURL ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
         appGroupURL = manifest.appGroup.flatMap {
             FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0)
