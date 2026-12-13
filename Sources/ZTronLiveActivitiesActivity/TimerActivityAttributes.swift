@@ -5,11 +5,11 @@ import ZTronLiveActivitiesCore
 
 /// The attributes of the package's own Live Activity (SPEC §8.1); their encoded size stays under 4 KB (I-2, T-ACT-2).
 @available(iOS 16.2, *)
-public struct TimerActivityAttributes: ActivityAttributes {
-    public struct ContentState: Codable, Hashable {
+public struct TimerActivityAttributes: ActivityAttributes, Sendable {
+    public struct ContentState: Codable, Hashable, Sendable {
         public let phase: ActivityPhaseSnapshot
 
-        public init(phase: ActivityPhaseSnapshot) { self.phase = phase }
+        package init(phase: ActivityPhaseSnapshot) { self.phase = phase }
     }
 
     public let alarmID: AlarmID
@@ -20,7 +20,7 @@ public struct TimerActivityAttributes: ActivityAttributes {
     /// `<scheme>://ztron-alarm/stop/<id>` when the host declares a scheme (§8.5).
     public let schemeStopURL: URL?
 
-    public init(alarmID: AlarmID, title: String, subtitle: String, artworkName: String?, ringing: Ringing,
+    package init(alarmID: AlarmID, title: String, subtitle: String, artworkName: String?, ringing: Ringing,
                 schemeStopURL: URL?) {
         self.alarmID = alarmID
         self.title = title

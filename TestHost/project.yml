@@ -121,3 +121,23 @@ schemes:
         - name: ZTronTestHostTerminationUITests
           parallelizable: false
           randomExecutionOrder: false
+  # P9 (SPEC §11, Appendix C-29): the hosted bundle in Release, where the `Performance` suite asserts the simulator
+  # budgets (T-PRF-2/3/6 and the AlarmCenter.cancel return). No UI tests: the suite needs no permission. Xcode builds
+  # the package targets of a Release scheme without testability, so the command line switches it on:
+  #   xcodebuild test -project TestHost/ZTronTestHost.xcodeproj -scheme ZTronTestHostPerformance \
+  #     -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.2' -parallel-testing-enabled NO -jobs 3 \
+  #     -only-testing:ZTronLiveActivitiesHostedTests/PerformanceHostedTests ENABLE_TESTABILITY=YES
+  ZTronTestHostPerformance:
+    build:
+      targets:
+        ZTronTestHost: all
+        ZTronLiveActivitiesHostedTests: [test]
+    run:
+      config: Release
+    test:
+      config: Release
+      gatherCoverageData: false
+      targets:
+        - name: ZTronLiveActivitiesHostedTests
+          parallelizable: false
+          randomExecutionOrder: false

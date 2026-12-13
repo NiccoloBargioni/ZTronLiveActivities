@@ -74,5 +74,80 @@ import ZTronLiveActivitiesCore
         #expect(Bundle.main.infoDictionary?[ArtworkStore.appGroupKey] == nil)
         #expect(ArtworkStore.main == nil)
     }
+
+    /// `ArtworkStore.main` is `resolve(Bundle.main.infoDictionary)`: the key names the group, the container lookup gives
+    /// the folder; no dictionary, no key or no container give `nil`.
+    @Test func theProcessStoreIsResolvedFromTheInfoDictionary() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ztron-group", isDirectory: true)
+        let key = ArtworkStore.appGroupKey
+        #expect(ArtworkStore.resolve(nil) { _ in folder } == nil)
+        #expect(ArtworkStore.resolve(["NSOther": "group.x"]) { _ in folder } == nil)
+        #expect(ArtworkStore.resolve([key: 42]) { _ in folder } == nil)
+        #expect(ArtworkStore.resolve([key: "group.x"]) { _ in nil } == nil)
+        var asked: [String] = []
+        let store = ArtworkStore.resolve([key: "group.x"]) { group in
+            asked.append(group)
+            return folder
+        }
+        #expect(store == ArtworkStore(appGroupURL: folder) && asked == ["group.x"])
+        // The system lookup answers for an undeclared group as the platform sees fit; it must simply not trap.
+        _ = ArtworkStore.resolve([key: "group.com.ztron.liveactivities.undeclared"])
+    }
+
+    /// `ActivitySnapshot.artwork(maxPixels:)` reads `ArtworkStore.main`; the same read from a given store decodes the
+    /// stored PNG with the cap, and is `nil` without a name or without a store (R-28).
+    @Test func snapshotArtworkReadsTheStoreItIsGiven() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("ztron-art-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ArtworkStore(appGroupURL: root)
+        try store.write(try TestImage.make(width: 64, height: 32), named: "cover")
+        func snapshot(_ artwork: String?) -> ActivitySnapshot {
+            ActivitySnapshot(alarmID: "art", title: "Art", subtitle: "", artworkName: artwork, phase: .finished(at: Date()),
+                             isStale: false, stopURL: nil)
+        }
+        let image = try #require(snapshot("cover").artwork(maxPixels: 16, in: store))
+        #expect(image.width == 16 && image.height == 8)
+        #expect(snapshot("cover").artwork(maxPixels: 16, in: nil) == nil)
+        #expect(snapshot(nil).artwork(maxPixels: 16, in: store) == nil)
+        #expect(snapshot("missing").artwork(maxPixels: 16, in: store) == nil)
+        #expect(snapshot("cover").artwork() == nil, "no App Group in this process's Info.plist")
+    }
+
+    /// Every failing step of `write` throws `.backend` and leaves no temporary file (R-28: never a trap): a file where
+    /// the group folder should be (no `Artwork` folder can be made), a read-only `Artwork` folder (no PNG can be
+    /// written), a directory where the PNG should land (`rename` refuses to replace it).
+    @Test func failingWritesThrowBackend() throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent("ztron-art-\(UUID().uuidString)", isDirectory: true)
+        try manager.createDirectory(at: root, withIntermediateDirectories: true)
+        let readOnly = ArtworkStore(appGroupURL: root.appendingPathComponent("read-only", isDirectory: true))
+        defer {
+            try? manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: readOnly.directory.path)
+            try? manager.removeItem(at: root)
+        }
+        let image = try TestImage.make(width: 8, height: 8)
+        func expectBackend(_ store: ArtworkStore, _ comment: Comment) {
+            let error = #expect(throws: AlarmError.self, comment) { try store.write(image, named: "cover") }
+            guard case .backend? = error else {
+                Issue.record("expected .backend, got \(String(describing: error))")
+                return
+            }
+        }
+
+        let file = root.appendingPathComponent("group-file")
+        try Data("not a folder".utf8).write(to: file)
+        expectBackend(ArtworkStore(appGroupURL: file), "no Artwork folder under a file")
+
+        try manager.createDirectory(at: readOnly.directory, withIntermediateDirectories: true)
+        try manager.setAttributes([.posixPermissions: 0o555], ofItemAtPath: readOnly.directory.path)
+        expectBackend(readOnly, "a read-only Artwork folder")
+        #expect(try manager.contentsOfDirectory(atPath: readOnly.directory.path).isEmpty)
+
+        let blocked = ArtworkStore(appGroupURL: root.appendingPathComponent("blocked", isDirectory: true))
+        try manager.createDirectory(at: blocked.url(for: "cover"), withIntermediateDirectories: true)
+        expectBackend(blocked, "a directory in the way of the PNG")
+        #expect(try manager.contentsOfDirectory(atPath: blocked.directory.path) == ["cover.png"])
+        #expect(blocked.image(named: "cover", maxPixels: 512) == nil)
+    }
 }
 #endif

@@ -14,11 +14,16 @@ package struct ArtworkStore: Hashable, Sendable {
 
     /// The store of the running process, resolved once from its own `Info.plist`: the widget extension knows the group
     /// only through that key (`ArtworkStore.main` is what `ActivitySnapshot.artwork` reads). `nil` without a group.
-    package static let main: ArtworkStore? = {
-        guard let group = Bundle.main.infoDictionary?[appGroupKey] as? String,
-              let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
+    package static let main = resolve(Bundle.main.infoDictionary)
+
+    /// The store an `Info.plist` dictionary names through `appGroupKey`, in the container `container` gives for the
+    /// group (the system's lookup unless a test passes its own); `nil` without the key or without a container.
+    package static func resolve(_ info: [String: Any]?, container: (String) -> URL? = {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0)
+    }) -> ArtworkStore? {
+        guard let group = info?[appGroupKey] as? String, let url = container(group) else { return nil }
         return ArtworkStore(appGroupURL: url)
-    }()
+    }
 
     package let appGroupURL: URL
 
@@ -78,9 +83,9 @@ package struct ArtworkStore: Hashable, Sendable {
     /// `image` drawn into an sRGB bitmap whose longest side is `longestSide` at most; an image already within the cap
     /// is returned as is.
     static func scaled(_ image: CGImage, longestSide: Int) throws -> CGImage {
+        // A `CGImage` is never empty: CoreGraphics creates none with a zero width or height.
         let width = image.width
         let height = image.height
-        guard width > 0, height > 0 else { throw AlarmError.backend("artwork image is empty") }
         let longest = max(width, height)
         guard longest > longestSide else { return image }
         let factor = Double(longestSide) / Double(longest)

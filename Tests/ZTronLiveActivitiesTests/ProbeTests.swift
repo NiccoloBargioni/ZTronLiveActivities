@@ -31,6 +31,23 @@ import ZTronLiveActivitiesCore
         #expect(Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000 < 250)
     }
 
+    /// The measuring half of the probe, which `probe()` skips on the simulator (it is what the E-1 harness and T-PRF-8
+    /// run on a device): the 0.5 s silent sound plays through `AudioServicesPlaySystemSoundWithCompletion` and its
+    /// completion arrives (C-23). The simulator has no ringer switch, so only the completion and a sane span are
+    /// asserted, never a classification. The measurement runs in its own task: a completion that never came would
+    /// fail this test after 30 s instead of suspending the run.
+    @Test(.enabled(if: TestHostEnvironment.isHosted, "plays a system sound inside the test host"))
+    func measuringCompletesOnTheSimulator() async throws {
+        let result = Locked<Span??>(nil)
+        Task {
+            let span = await SilentModeProbe.measure()
+            result.modify { $0 = .some(span) }
+        }
+        #expect(await settle(seconds: 30) { result.read { $0 != nil } }, "the completion arrives")
+        let elapsed = try #require(result.read { $0 } ?? nil)
+        #expect(elapsed.seconds >= 0 && elapsed.seconds < 30)
+    }
+
     @Test(.enabled(if: TestHostEnvironment.isHosted, "the ringer needs the test host's audio session"))
     func ringerPreconditionsComeFirst() async throws {
         let ringer = AudioRinger(keepAliveAllowed: true)

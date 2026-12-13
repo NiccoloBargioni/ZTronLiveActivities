@@ -26,7 +26,7 @@ public struct HostManifest: Hashable, Sendable {
     }
 
     /// A manifest with nothing declared.
-    public static let empty = HostManifest(supportsLiveActivities: false, hasAlarmKitUsageDescription: false,
+    package static let empty = HostManifest(supportsLiveActivities: false, hasAlarmKitUsageDescription: false,
                                            hasFocusUsageDescription: false, hasAudioBackgroundMode: false,
                                            urlScheme: nil, appGroup: nil)
 }

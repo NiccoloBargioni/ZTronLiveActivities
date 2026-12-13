@@ -23,7 +23,7 @@ public struct NotificationRequestSpec: Hashable, Sendable {
     public let critical: Bool
     public let userInfo: [String: String]
 
-    public init(identifier: String, trigger: Trigger, title: String, body: String, threadIdentifier: String,
+    package init(identifier: String, trigger: Trigger, title: String, body: String, threadIdentifier: String,
                 soundFileName: String?, critical: Bool, userInfo: [String: String]) {
         self.identifier = identifier
         self.trigger = trigger

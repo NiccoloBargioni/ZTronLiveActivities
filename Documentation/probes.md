@@ -103,6 +103,25 @@ only move inside the measured gap. T-PRF-8 (§11) additionally bounds the unmute
 | | Action Button | muted | 20 | | | | |
 | | Action Button | unmuted | 20 | | | | |
 
+### T-PRF-8 Silent-mode probe wall time (SPEC §11, P9; device only)
+
+What is measured: the wall time of one unmuted probe — `AudioServicesPlaySystemSoundWithCompletion` of the 0.5 s
+silent sound to its completion, `SilentModeProbe.measure()` — which §11 bounds at **700 ms** (the sound's own 500 ms
+plus the system sound player's start-up). Only a device gives the number: on the simulator `probe()` never plays (E-1
+above), and `measure()` — which does complete there (`ProbeTests.measuringCompletesOnTheSimulator`) — times the Mac's
+audio path, not a device's system sound player. The row is blank until the author's device run; the other §11 budgets
+were asserted at P9 (Appendix C-29).
+
+Procedure (the E-1 harness): device, app foreground, ringer **unmuted**, nothing playing; launch the test host with
+`--silent-probe 6`. The harness logs `silent-probe: blocker none runs 6 min … median … max … ms …` (over all six runs,
+the E-1 statistics) and then `silent-probe runs ms: r1 r2 r3 r4 r5 r6` in run order: `r1` is the warm-up, and the
+measurement is the median of `r2 … r6` (§11: median of 5 after 1 warm-up); record it with the largest of `r2 … r6`.
+Budget: median ≤ 700 ms (a budget may be loosened at most ×2 with the measurement in Appendix C).
+
+| Device, iOS | Build | Ringer | Runs | median ms | max ms | ≤ 700 ms |
+|---|---|---|---|---|---|---|
+| | | unmuted | 1 + 5 | | | |
+
 Simulator record (2026-12-13, iPhone 16 and iPhone SE (3rd generation) on iOS 18.2, iPhone 17 on iOS 26.4.1, Xcode
 26.4.1): `.unknown` **by precondition** — `SIMULATOR_DEVICE_NAME` is set, so `SilentModeProbe.blocker()` is
 `.simulator` and `probe()` answers `.unknown` without creating or playing a system sound (T-PRB-1,

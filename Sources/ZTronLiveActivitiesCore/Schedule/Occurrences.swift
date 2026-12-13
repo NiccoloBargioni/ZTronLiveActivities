@@ -4,7 +4,7 @@ import Foundation
 ///
 /// Time comes in as arguments. Nothing here reads the clock, sleeps or schedules; all arithmetic is on `Date` and
 /// `TimeInterval` except `.clock`, which is calendar-based.
-public enum Occurrences {
+package enum Occurrences {
     /// Periodic maths treats a schedule whose origin lies more than this many intervals before `now` as finished
     /// (about 31 million years at one second): its occurrence index is no longer meaningfully representable.
     static let farthestStep: Double = 1e15
@@ -23,7 +23,7 @@ public enum Occurrences {
     ///   is one second; `.count` below 1 behaves as 1.
     ///
     /// `limit ≤ 0` gives `[]`.
-    public static func next(after now: Date, for schedule: Schedule, scheduledAt: Date, calendar: Calendar,
+    package static func next(after now: Date, for schedule: Schedule, scheduledAt: Date, calendar: Calendar,
                             limit: Int) -> [Date] {
         guard limit > 0 else { return [] }
         switch schedule {

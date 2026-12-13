@@ -43,6 +43,7 @@ struct SystemActivityTests {
                 #expect(await settle { Activity<TimerActivityAttributes>.activities.first { $0.id == activityID }?.content.state.phase == .ringing(since: fire) })
                 await h.services.activities.update("not-an-activity", phase: .ringing(since: fire), staleDate: nil)
                 await h.services.activities.end("not-an-activity", phase: nil, dismissAfter: nil)
+                await h.services.activities.end("not-an-activity", phase: .finished(at: fire), dismissAfter: fire)
 
                 // A stop before the fire ends the activity at once (§8.6) and completes the one-shot; nothing rang, so
                 // no `.stopped` (I-6: `.completed` is the one terminal event).
@@ -76,6 +77,24 @@ struct SystemActivityTests {
                 #expect(await h.services.activities.activeIDs().isEmpty)
                 await h.engine.stop(id)
                 _ = await collect(&events, until: .completed)
+            }
+
+            // §8.6: an activity ended without user action stays listed as `.ended` with its final phase until
+            // `dismissAfter` (an `.immediate` end removes it from `activities`, as the stops above show).
+            if enabled {
+                let presenter = h.services.activities
+                let now = Date()
+                let scheduled = ScheduledAlarm(alarm: .countdown("act-final", .minutes(1)).titled("Final"), asset: .system,
+                                               scheduledAt: now, delivery: ticket.delivery, occurrences: [],
+                                               liveActivityID: nil, alarmKitID: nil, keepAlive: false, criticalAlerts: false)
+                let finalID = try await presenter.request(scheduled, phase: .counting(start: now, fire: now.addingTimeInterval(60)),
+                                                          staleDate: now.addingTimeInterval(60))
+                await presenter.end(finalID, phase: .finished(at: now), dismissAfter: now.addingTimeInterval(15 * 60))
+                #expect(await settle {
+                    guard let ended = Activity<TimerActivityAttributes>.activities.first(where: { $0.id == finalID }) else { return false }
+                    return ended.activityState == .ended && ended.content.state.phase == .finished(at: now)
+                })
+                await presenter.end(finalID, phase: nil, dismissAfter: nil)
             }
 
             // D-9: a fire more than 8 h away is deferred until a reconciliation inside the window.

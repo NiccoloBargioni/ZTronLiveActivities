@@ -35,7 +35,7 @@ public struct Delivery: Hashable, Sendable, Codable {
     /// How many future occurrences hold a system slot right now.
     public let materializedOccurrences: Int
 
-    public init(rung: DeliveryRung, survivesTermination: Bool, breaksThroughSilentMode: Bool, breaksThroughFocus: Bool,
+    package init(rung: DeliveryRung, survivesTermination: Bool, breaksThroughSilentMode: Bool, breaksThroughFocus: Bool,
                 customSoundInBackground: Bool, timeoutEnforced: Bool, precision: Span, burstCount: Int,
                 materializedOccurrences: Int) {
         self.rung = rung
@@ -59,7 +59,7 @@ public struct Audibility: Hashable, Sendable {
     public let focus: Focus
     public let probedAt: Date
 
-    public init(silentMode: SilentMode, focus: Focus, probedAt: Date) {
+    package init(silentMode: SilentMode, focus: Focus, probedAt: Date) {
         self.silentMode = silentMode
         self.focus = focus
         self.probedAt = probedAt
@@ -86,7 +86,7 @@ public struct Authorization: Hashable, Sendable {
     /// `INFocusStatusCenter`.
     public let focusStatus: Status
 
-    public init(notifications: Status, timeSensitive: Status, criticalAlerts: Status, alarms: Status,
+    package init(notifications: Status, timeSensitive: Status, criticalAlerts: Status, alarms: Status,
                 liveActivities: Status, focusStatus: Status) {
         self.notifications = notifications
         self.timeSensitive = timeSensitive
@@ -97,7 +97,7 @@ public struct Authorization: Hashable, Sendable {
     }
 
     /// Everything unavailable: the value before any service answered.
-    public static let unavailable = Authorization(notifications: .unavailable, timeSensitive: .unavailable,
+    package static let unavailable = Authorization(notifications: .unavailable, timeSensitive: .unavailable,
                                                   criticalAlerts: .unavailable, alarms: .unavailable,
                                                   liveActivities: .unavailable, focusStatus: .unavailable)
 

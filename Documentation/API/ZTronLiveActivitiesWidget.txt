@@ -1,0 +1,46 @@
+module ZTronLiveActivitiesWidget
+protocol ActivityPresentation : Sendable  // conforms to Sendable
+  associatedtype CompactLeading : View  // requirement
+  associatedtype CompactTrailing : View  // requirement
+  associatedtype ExpandedBottom : View  // requirement
+  associatedtype ExpandedCenter : View  // requirement
+  associatedtype ExpandedLeading : View  // requirement
+  associatedtype ExpandedTrailing : View  // requirement
+  associatedtype LockScreen : View  // requirement
+  associatedtype Minimal : View  // requirement
+  init()  // requirement
+  var keylineTint: Color? { get }  // default implementation
+  var keylineTint: Color? { get }  // requirement
+  @ViewBuilder func compactLeading(_ snapshot: ActivitySnapshot) -> Self.CompactLeading  // requirement
+  @ViewBuilder func compactTrailing(_ snapshot: ActivitySnapshot) -> Self.CompactTrailing  // requirement
+  @ViewBuilder func expandedBottom(_ snapshot: ActivitySnapshot) -> Self.ExpandedBottom  // requirement
+  @ViewBuilder func expandedCenter(_ snapshot: ActivitySnapshot) -> Self.ExpandedCenter  // requirement
+  @ViewBuilder func expandedLeading(_ snapshot: ActivitySnapshot) -> Self.ExpandedLeading  // requirement
+  @ViewBuilder func expandedTrailing(_ snapshot: ActivitySnapshot) -> Self.ExpandedTrailing  // requirement
+  @ViewBuilder func lockScreen(_ snapshot: ActivitySnapshot) -> Self.LockScreen  // requirement
+  @ViewBuilder func minimal(_ snapshot: ActivitySnapshot) -> Self.Minimal  // requirement
+@available(iOS 16.2, *) @MainActor struct ZTronTimerActivity<Presentation> where Presentation : ActivityPresentation  // conforms to Sendable, Widget
+  @available(iOS 16.2, *) @MainActor init()
+  @available(iOS 16.2, *) @MainActor init(_ presentation: Presentation)
+  @available(iOS 16.2, *) @MainActor var body: some WidgetConfiguration { get }
+@available(iOS 26.0, *) @MainActor struct ZTronAlarmKitActivity<Presentation> where Presentation : ActivityPresentation  // conforms to Sendable, Widget
+  @available(iOS 26.0, *) @MainActor init()
+  @available(iOS 26.0, *) @MainActor init(_ presentation: Presentation)
+  @available(iOS 26.0, *) @MainActor var body: some WidgetConfiguration { get }
+struct CountdownPresentation  // conforms to ActivityPresentation, Sendable
+  init()
+  var keylineTint: Color? { get }
+  func accented(_ color: Color) -> CountdownPresentation
+  func compactLeading(_ snapshot: ActivitySnapshot) -> some View
+  func compactTrailing(_ snapshot: ActivitySnapshot) -> some View
+  func expandedBottom(_ snapshot: ActivitySnapshot) -> some View
+  func expandedCenter(_ snapshot: ActivitySnapshot) -> some View
+  func expandedLeading(_ snapshot: ActivitySnapshot) -> some View
+  func expandedTrailing(_ snapshot: ActivitySnapshot) -> some View
+  func hidingArtwork() -> CountdownPresentation
+  func hidingSubtitle() -> CountdownPresentation
+  func lockScreen(_ snapshot: ActivitySnapshot) -> some View
+  func minimal(_ snapshot: ActivitySnapshot) -> some View
+extension ZTronLiveActivitiesActivity.ActivitySnapshot
+  @available(iOS 16.2, *) init(_ context: ActivityViewContext<TimerActivityAttributes>)
+  @available(iOS 26.0, *) init(_ context: ActivityViewContext<AlarmAttributes<ZTronAlarmMetadata>>)

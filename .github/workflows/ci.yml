@@ -1,7 +1,8 @@
 # SPEC §12.2. P0 wires the ban-grep and the host Core gate (jobs 6 and 1); P4 adds the min-OS simulator leg (job 2),
 # P6 the latest leg (job 3, sim-latest), P8 the binary-strings job (8, binary-strings) and the flagged simulator leg
-# (sim-private), P9 the newest-toolchain, API-surface and TSan legs (4, 7, 9) and the external-conformer build (5).
-# Every job has a timeout: a hung simulator would otherwise bill macOS minutes.
+# (sim-private), P9 the newest-toolchain, API-surface and TSan legs (4, 7, 9), the module coverage gates of jobs 2 and 3
+# (coverage-exclusions.md), the simulator budget run (§11) and job 5 as an external consumer package (Appendix C-29);
+# P10 points job 5 at `Examples/DemoApp`. Every job has a timeout: a hung simulator would otherwise bill macOS minutes.
 name: CI
 
 on:
@@ -39,6 +40,167 @@ jobs:
       - name: Core gate, 100% lines and regions (from G1)
         run: scripts/coverage-gate.sh ZTronLiveActivitiesCore 100 100
 
+  # SPEC §12.2 job 4, from P9: the newest Xcode 26 on the runner is the newest Swift 6.x toolchain; zero warnings, the
+  # Core tests, and the §11 host budgets asserted in release (T-PRF-1/4/5/7; the debug run above only prints them).
+  toolchain-newest:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Select the newest Xcode 26
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          swift --version
+      - name: Build, zero warnings
+        run: swift build -j 3 -Xswiftc -warnings-as-errors
+      - name: Core tests
+        run: swift test --filter ZTronLiveActivitiesCoreTests -j 3 -Xswiftc -warnings-as-errors
+      - name: Host budgets in release (SPEC §11, T-PRF-1/4/5/7)
+        run: swift test -c release --filter Performance -j 3
+
+  # SPEC §12.2 job 5 / R-10 / R-25, from P9 (Appendix C-29): a consumer package outside the repository's targets
+  # depends on the package by path and builds for the iOS simulator against its public products only — a
+  # `MinimalPresentation: ActivityPresentation` with generic views, the widget bundle of Appendix D step 4, the intents
+  # package of step 5, and the chain, the center and the §9 modifiers of step 1. P10 points the job at Examples/DemoApp.
+  external-conformer:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Select the newest Xcode 26
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          xcodebuild -version
+      - name: Write the consumer package
+        run: |
+          consumer="$RUNNER_TEMP/consumer"
+          mkdir -p "$consumer/Sources/Consumer"
+          ln -s "$GITHUB_WORKSPACE" "$RUNNER_TEMP/ZTronLiveActivities"
+          cat > "$consumer/Package.swift" <<'SWIFT'
+          // swift-tools-version: 6.0
+          import PackageDescription
+
+          // SPEC §12.2 job 5 at P9 (Appendix C-29): a host outside the package, built against its products only.
+          let package = Package(
+              name: "Consumer",
+              platforms: [.iOS(.v15)],
+              dependencies: [.package(path: "../ZTronLiveActivities")],
+              targets: [
+                  .target(
+                      name: "Consumer",
+                      dependencies: [
+                          .product(name: "ZTronLiveActivitiesCore", package: "ZTronLiveActivities"),
+                          .product(name: "ZTronLiveActivitiesActivity", package: "ZTronLiveActivities"),
+                          .product(name: "ZTronLiveActivitiesWidget", package: "ZTronLiveActivities"),
+                          .product(name: "ZTronLiveActivities", package: "ZTronLiveActivities"),
+                      ],
+                      swiftSettings: [.swiftLanguageMode(.v6)]
+                  ),
+              ]
+          )
+          SWIFT
+          cat > "$consumer/Sources/Consumer/Consumer.swift" <<'SWIFT'
+          import AppIntents
+          import SwiftUI
+          import WidgetKit
+          import ZTronLiveActivities
+          import ZTronLiveActivitiesActivity
+          import ZTronLiveActivitiesCore
+          import ZTronLiveActivitiesWidget
+
+          /// R-10: a presentation declared outside the package; its views are typed through the generic parameter.
+          struct MinimalPresentation: ActivityPresentation {
+              func lockScreen(_ snapshot: ActivitySnapshot) -> some View {
+                  HStack {
+                      Text(snapshot.title)
+                      if let url = snapshot.stopURL { Link("Stop", destination: url) }
+                  }
+              }
+              func expandedLeading(_ snapshot: ActivitySnapshot) -> some View { Image(systemName: "timer") }
+              func expandedTrailing(_ snapshot: ActivitySnapshot) -> some View { EmptyView() }
+              func expandedCenter(_ snapshot: ActivitySnapshot) -> some View { Text(snapshot.title) }
+              func expandedBottom(_ snapshot: ActivitySnapshot) -> some View { Text(snapshot.subtitle) }
+              func compactLeading(_ snapshot: ActivitySnapshot) -> some View { Image(systemName: "timer") }
+              func compactTrailing(_ snapshot: ActivitySnapshot) -> some View { EmptyView() }
+              func minimal(_ snapshot: ActivitySnapshot) -> some View { Image(systemName: "timer") }
+              var keylineTint: Color? { .orange }
+          }
+
+          /// Appendix D step 4, as a widget extension declares it (`@main` is the extension's; a library has none).
+          @available(iOS 16.2, *)
+          struct HostWidgets: WidgetBundle {
+              var body: some Widget {
+                  ZTronTimerActivity(CountdownPresentation().accented(.mint).hidingSubtitle())
+                  ZTronTimerActivity(MinimalPresentation())
+                  if #available(iOS 26, *) { ZTronAlarmKitActivity(MinimalPresentation()) }
+              }
+          }
+
+          /// Appendix D step 5 (the existential is Apple's declaration).
+          @available(iOS 17.0, *)
+          struct HostIntents: AppIntentsPackage {
+              static var includedPackages: [any AppIntentsPackage.Type] { [ZTronLiveActivitiesIntents.self] }
+          }
+
+          /// Appendix D step 1, the chain, the center and the §9 modifiers from outside the package.
+          struct HostView: View {
+              @State private var pastaIsOn = false
+              private let center = AlarmCenter.system.keepingAliveInBackground()
+
+              var body: some View {
+                  VStack {
+                      Toggle("Pasta", isOn: $pastaIsOn)
+                      AlarmCountdown("pasta").showingHours()
+                  }
+                  .alarm(Alarm.countdown("pasta", .minutes(10)).titled("Pasta").sound(.bundled("ding.caf")).ringsUntilStopped()
+                      .liveActivity().artwork("pasta"), isActive: $pastaIsOn)
+                  .onAlarmEvent("pasta") { event in print(event) }
+                  .onAlarmEvents { id, event in print(id, event) }
+                  .onAudibilityChange { audibility in print(audibility.notificationsAreAudible) }
+                  .alarmCenter(center)
+                  .onOpenURL { _ = AlarmCenter.system.handle($0) }
+                  .task {
+                      let authorization = await center.requestAuthorization()
+                      let ticket = try? await center.schedule(.every("intervals", .seconds(45)).occurrences(8).titled("Intervals"))
+                      print(authorization.bestRung, ticket?.delivery.breaksThroughSilentMode ?? false)
+                      center.stop("pasta")
+                      center.cancel("intervals")
+                  }
+              }
+          }
+          SWIFT
+      - name: Build it for the iOS simulator, zero warnings
+        run: >
+          swift build --package-path "$RUNNER_TEMP/consumer" -j 3 -Xswiftc -warnings-as-errors
+          --sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" --triple arm64-apple-ios-simulator
+
+  # SPEC §12.2 job 7 / T-API-1, from P9: interface dumps of the four modules against Documentation/API (§14, C-29).
+  # The digests are compiler output: they were made with Xcode 26.4.1 (Swift 6.3.1), which the job selects when the
+  # runner has it. On another toolchain a difference may be printing, not API: refresh with `--update` and a C row.
+  api-surface:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Select Xcode 26.4.1, else the newest Xcode 26
+        run: |
+          xcode=/Applications/Xcode_26.4.1.app
+          [ -d "$xcode" ] || xcode="$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+      - name: API surface (scripts/api-surface.sh)
+        run: scripts/api-surface.sh
+
+  # SPEC §12.2 job 9, from P9: the host tests under ThreadSanitizer (the engine actor, the fakes, the streams).
+  tsan:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: swift --version
+      - name: Core tests under TSan
+        run: swift test --sanitize=thread --filter ZTronLiveActivitiesCoreTests -j 3
+
   # SPEC §12.2 job 2, the min-OS simulator leg, from P4: the xcodegen test host runs the hosted T-SYS and T-ACT-1 suites,
   # and the package scheme runs the Activity and Widget bundles (P5, G5), on both 18.2 devices: iPhone 16 (Dynamic
   # Island) and iPhone SE (3rd generation) (no island, R-09). The package needs Xcode ≥ 26 (§2.2, AlarmKit), so the
@@ -66,14 +228,43 @@ jobs:
         run: >
           xcodebuild build-for-testing -scheme ZTronLiveActivities-Package
           -destination 'platform=iOS Simulator,name=${{ matrix.device }},OS=18.2' -jobs 3
+          -enableCodeCoverage YES -derivedDataPath "$RUNNER_TEMP/dd-package"
       - name: Package scheme, test without building
         run: >
           xcodebuild test-without-building -scheme ZTronLiveActivities-Package
           -destination 'platform=iOS Simulator,name=${{ matrix.device }},OS=18.2' -jobs 3
+          -enableCodeCoverage YES -derivedDataPath "$RUNNER_TEMP/dd-package"
       - name: Hosted simulator tests through the test host (G4, G5)
         run: >
           xcodebuild test -project TestHost/ZTronTestHost.xcodeproj -scheme ZTronTestHost
           -destination 'platform=iOS Simulator,name=${{ matrix.device }},OS=18.2' -parallel-testing-enabled NO -jobs 3
+          -enableCodeCoverage YES -derivedDataPath "$RUNNER_TEMP/dd-host"
+      # §12.2 job 2: "CI adds a 15.x leg when a runner has it — required when present, documented when absent". When an
+      # iOS 15 simulator runtime is installed the package scheme runs on it; otherwise the run says so (Appendix C-29).
+      - name: iOS 15 leg, when the runner has an iOS 15 runtime
+        if: matrix.device == 'iPhone 16'
+        run: |
+          runtime="$(xcrun simctl list runtimes | sed -n 's/^iOS \(15\.[0-9.]*\) .*/\1/p' | sort -V | tail -1)"
+          if [ -z "$runtime" ]; then echo "::notice::No iOS 15 simulator runtime on this runner: the 15.x leg is absent (Appendix C-29)."; exit 0; fi
+          udid="$(xcrun simctl list devices "iOS $runtime" available | sed -n 's/^ *iPhone.* (\([0-9A-F-]\{36\}\)) (.*/\1/p' | head -1)"
+          xcodebuild test -scheme ZTronLiveActivities-Package -destination "platform=iOS Simulator,id=$udid" -jobs 3
+      # §12.2 job 2 gates, locked at P9; the AlarmKit rung is excluded below 26 (coverage-exclusions.md).
+      - name: Coverage gates, Activity 97.5/90 per file, Widget and app module 90/80 total
+        run: |
+          dd=(--derived-data "$RUNNER_TEMP/dd-package" --derived-data "$RUNNER_TEMP/dd-host")
+          scripts/coverage-gate.sh ZTronLiveActivitiesActivity 97.5 90 'ZTronLiveActivitiesActivity/(ZTronAlarmMetadata|ActivitySnapshot)\.swift$' "${dd[@]}"
+          scripts/coverage-gate.sh ZTronLiveActivitiesWidget 90 80 'ZTronLiveActivitiesWidget/(TimerActivityWidget|AlarmKitActivityWidget|Regions|Snapshotting)\.swift$' --total "${dd[@]}"
+          scripts/coverage-gate.sh ZTronLiveActivities 90 80 'ZTronLiveActivities/Rungs/(AlarmKitRung|PrivateClockRung|PrivateClockState)\.swift$' --total "${dd[@]}"
+      # §11 simulator budgets (T-PRF-1 return, T-PRF-2, T-PRF-3, T-PRF-6), asserted by the Release build of the hosted
+      # bundle on the iPhone 16 simulator only (§11: "sim = iPhone 16 simulator"); testability is switched on for the
+      # optimised package targets so the hosted tests can import them as they do in Debug (Appendix C-29).
+      - name: Simulator budgets in Release (SPEC §11)
+        if: matrix.device == 'iPhone 16'
+        run: >
+          xcodebuild test -project TestHost/ZTronTestHost.xcodeproj -scheme ZTronTestHostPerformance
+          -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.2' -parallel-testing-enabled NO -jobs 3
+          -only-testing:ZTronLiveActivitiesHostedTests/PerformanceHostedTests ENABLE_TESTABILITY=YES
+          -derivedDataPath "$RUNNER_TEMP/dd-performance"
 
   # SPEC §12.2 job 3, the latest simulator leg, from P6: iPhone 17 on the newest installed iOS 26 runtime (locally
   # 26.4.1; xcodebuild wants the runtime's full version string, so it is read from `simctl`). The package scheme runs
@@ -100,14 +291,24 @@ jobs:
         run: >
           xcodebuild build-for-testing -scheme ZTronLiveActivities-Package
           -destination "platform=iOS Simulator,name=iPhone 17,OS=${IOS_LATEST}" -jobs 3
+          -enableCodeCoverage YES -derivedDataPath "$RUNNER_TEMP/dd-package"
       - name: Package scheme, test without building (26-only mapping tests included)
         run: >
           xcodebuild test-without-building -scheme ZTronLiveActivities-Package
           -destination "platform=iOS Simulator,name=iPhone 17,OS=${IOS_LATEST}" -jobs 3
+          -enableCodeCoverage YES -derivedDataPath "$RUNNER_TEMP/dd-package"
       - name: Hosted simulator tests through the test host (G6, T-AK-1…3 on rung A)
         run: >
           xcodebuild test -project TestHost/ZTronTestHost.xcodeproj -scheme ZTronTestHost
           -destination "platform=iOS Simulator,name=iPhone 17,OS=${IOS_LATEST}" -parallel-testing-enabled NO -jobs 3
+          -enableCodeCoverage YES -derivedDataPath "$RUNNER_TEMP/dd-host"
+      # The same gates on 26: the AlarmKit rung is gated here, in full (coverage-exclusions.md).
+      - name: Coverage gates, AlarmKit rung included
+        run: |
+          dd=(--derived-data "$RUNNER_TEMP/dd-package" --derived-data "$RUNNER_TEMP/dd-host")
+          scripts/coverage-gate.sh ZTronLiveActivitiesActivity 97.5 90 "${dd[@]}"
+          scripts/coverage-gate.sh ZTronLiveActivitiesWidget 90 80 'ZTronLiveActivitiesWidget/(TimerActivityWidget|AlarmKitActivityWidget|Regions|Snapshotting)\.swift$' --total "${dd[@]}"
+          scripts/coverage-gate.sh ZTronLiveActivities 90 80 'ZTronLiveActivities/Rungs/(PrivateClockRung|PrivateClockState)\.swift$' --total "${dd[@]}"
 
   # SPEC §12.2 job 8 / T-PRV-1, from P8: `scripts/binary-strings.sh` builds the products for the iOS 15.0 simulator
   # twice — default, then with ZTRON_PRIVATE_ALARMS=1 — and fails when the default binaries carry `MobileTimer`,

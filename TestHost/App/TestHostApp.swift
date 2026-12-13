@@ -109,16 +109,18 @@ enum LaunchArguments {
     private static func silentProbe(count: Int, log: AsyncStream<String>.Continuation) async {
         let probe = SystemEngine.services.probe.silentMode
         let blocker = await probe.blocker()
-        var samples: [Double] = []
+        var runs: [Double] = []
         for _ in 0 ..< max(count, 1) {
-            if let span = await SilentModeProbe.measure() { samples.append(span.seconds * 1_000) }
+            if let span = await SilentModeProbe.measure() { runs.append(span.seconds * 1_000) }
         }
-        samples.sort()
+        let samples = runs.sorted()
         let describe = { (value: Double?) in value.map { String(format: "%.1f", $0) } ?? "-" }
         let median = samples.isEmpty ? nil : samples[samples.count / 2]
         log.yield("silent-probe: blocker \(blocker.map { "\($0)" } ?? "none") runs \(samples.count) min \(describe(samples.first)) "
             + "median \(describe(median)) max \(describe(samples.last)) ms thresholds \(describe(SilentModeProbe.onThreshold.seconds * 1_000))/"
             + "\(describe(SilentModeProbe.offThreshold.seconds * 1_000)) probe() \(await probe.probe())")
+        // In run order, for T-PRF-8 (SPEC §11: the first run is the warm-up, the median of the next five is the measure).
+        log.yield("silent-probe runs ms: \(runs.map { describe($0) }.joined(separator: " "))")
     }
 
     /// `activate()` is fire-and-forget; a schedule that arrives first is retried.

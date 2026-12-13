@@ -158,8 +158,14 @@ public struct AlarmCenter: Sendable {
     /// reconciliation at foreground does the rest. The engine is activated first: a Stop action launches the app in the
     /// background (F-12), where the registry may not be loaded yet.
     public func handle(_ response: UNNotificationResponse) -> Bool {
-        guard let id = Self.alarmID(of: response.notification) else { return false }
-        switch response.actionIdentifier {
+        handle(action: response.actionIdentifier, on: response.notification)
+    }
+
+    /// `handle(_:)` for an action identifier on a notification: the hosted tests drive this one with real presented
+    /// notifications, because `UNNotificationResponse` has no public initialiser.
+    func handle(action: String, on notification: UNNotification) -> Bool {
+        guard let id = Self.alarmID(of: notification) else { return false }
+        switch action {
         case NotificationRung.stopAction, UNNotificationDismissActionIdentifier:
             let engine = engine
             Task(priority: .userInitiated) {

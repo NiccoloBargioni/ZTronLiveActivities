@@ -15,7 +15,7 @@ public struct StopAlarmIntent: LiveActivityIntent {
 
     public init() {}
 
-    public init(alarmID: AlarmID) {
+    package init(alarmID: AlarmID) {
         self.alarmID = alarmID.rawValue
     }
 

@@ -8,7 +8,7 @@ public enum Ringing: Hashable, Sendable, Codable {
     case untilStopped(timeout: Span)
 
     /// True for `.untilStopped`.
-    public var isUntilStopped: Bool {
+    package var isUntilStopped: Bool {
         if case .untilStopped = self { return true }
         return false
     }
@@ -21,11 +21,11 @@ public enum Ringing: Hashable, Sendable, Codable {
 /// ```
 public struct Alarm: Hashable, Sendable, Identifiable {
     /// Titles and subtitles keep at most this many characters (I-2).
-    public static let titleLimit = 120
+    package static let titleLimit = 120
     /// Artwork names keep at most this many characters (I-2).
-    public static let artworkNameLimit = 64
+    package static let artworkNameLimit = 64
     /// The clamp applied to `ringsUntilStopped(timeout:)`.
-    public static let timeoutRange: ClosedRange<Span> = .seconds(10) ... .minutes(10)
+    package static let timeoutRange: ClosedRange<Span> = .seconds(10) ... .minutes(10)
 
     public let id: AlarmID
     public private(set) var schedule: Schedule

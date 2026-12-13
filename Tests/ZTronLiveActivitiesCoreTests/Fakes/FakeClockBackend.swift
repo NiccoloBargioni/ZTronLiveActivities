@@ -14,6 +14,8 @@ final class FakeClockBackend: ClockBackend, @unchecked Sendable {
         var stopFailure: Error?
         var listsIDs = true
         var cancelled: [AlarmID] = []
+        /// `DispatchTime` uptime of every `cancel`, for T-PRF-1 (SPEC §11: the fakes record the time).
+        var cancelTimes: [UInt64] = []
         var stopped: [AlarmID] = []
         var sounds: [AlarmID: SoundAsset] = [:]
     }
@@ -55,9 +57,11 @@ final class FakeClockBackend: ClockBackend, @unchecked Sendable {
     }
 
     func cancel(_ id: AlarmID) throws {
+        let now = DispatchTime.now().uptimeNanoseconds
         log.record("clock.cancel(\(id))")
         try state.modify { state in
             state.cancelled.append(id)
+            state.cancelTimes.append(now)
             if let failure = state.cancelFailure { throw failure }
             state.held[id] = nil
         }
@@ -86,6 +90,7 @@ final class FakeClockBackend: ClockBackend, @unchecked Sendable {
 
     var held: [AlarmID: ScheduledAlarm] { state.read(\.held) }
     var cancelled: [AlarmID] { state.read(\.cancelled) }
+    var cancelTimes: [UInt64] { state.read(\.cancelTimes) }
     var stopped: [AlarmID] { state.read(\.stopped) }
     var sounds: [AlarmID: SoundAsset] { state.read(\.sounds) }
 

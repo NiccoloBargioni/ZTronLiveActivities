@@ -3,7 +3,7 @@ import Foundation
 /// Interleaved PCM audio built in code (SPEC §4.2); `AlarmSound.pcm` renders it to a file at scheduling time (§4.4).
 public struct PCMTrack: Hashable, Sendable {
     /// The sample-rate clamp applied at construction.
-    public static let sampleRateRange: ClosedRange<Double> = 8_000 ... 48_000
+    package static let sampleRateRange: ClosedRange<Double> = 8_000 ... 48_000
 
     /// Frames per second, 8 000 … 48 000.
     public let sampleRate: Double

@@ -1,0 +1,42 @@
+module ZTronLiveActivitiesActivity
+enum ActivityPhase  // conforms to Equatable, Hashable, Sendable
+  case counting(start: Date, fire: Date)
+  case paused(remaining: Span)
+  case ringing(since: Date)
+  case finished(at: Date)
+  case waiting(next: Date, interval: Span, occurrence: Int, total: Int?)
+@available(iOS 16.2, *) struct TimerActivityAttributes  // conforms to ActivityAttributes, Decodable, Encodable, Sendable
+  @available(iOS 16.2, *) init(from decoder: any Decoder) throws
+  @available(iOS 16.2, *) let alarmID: AlarmID
+  @available(iOS 16.2, *) let artworkName: String?
+  @available(iOS 16.2, *) let ringing: Ringing
+  @available(iOS 16.2, *) let schemeStopURL: URL?
+  @available(iOS 16.2, *) let subtitle: String
+  @available(iOS 16.2, *) let title: String
+  @available(iOS 16.2, *) struct ContentState  // conforms to Decodable, Encodable, Equatable, Hashable, Sendable
+    @available(iOS 16.2, *) init(from decoder: any Decoder) throws
+    @available(iOS 16.2, *) let phase: ActivityPhaseSnapshot
+@available(iOS 17.0, *) struct StopAlarmIntent  // conforms to AppIntent, LiveActivityIntent, PersistentlyIdentifiable, Sendable, SystemIntent
+  @available(iOS 17.0, *) init()
+  @available(iOS 17.0, *) static let isDiscoverable: Bool
+  @available(iOS 17.0, *) static let title: LocalizedStringResource
+  @available(iOS 17.0, *) @IntentParameter var alarmID: String { get nonmutating set }
+  @available(iOS 17.0, *) func perform() async throws -> some IntentResult
+@available(iOS 17.0, *) struct ZTronLiveActivitiesIntents  // conforms to AppIntentsPackage, Sendable
+@available(iOS 26.0, *) struct ZTronAlarmMetadata  // conforms to AlarmMetadata, Decodable, Encodable, Equatable, Hashable, Sendable
+  @available(iOS 26.0, *) init(from decoder: any Decoder) throws
+  @available(iOS 26.0, *) let alarmID: AlarmID
+  @available(iOS 26.0, *) let artworkName: String?
+  @available(iOS 26.0, *) let subtitle: String
+  @available(iOS 26.0, *) let title: String
+struct ActivitySnapshot  // conforms to Equatable, Hashable, Sendable
+  @available(iOS 16.2, *) init(attributes: TimerActivityAttributes, state: TimerActivityAttributes.ContentState, isStale: Bool)
+  @available(iOS 26.0, *) init(alarmAttributes: AlarmAttributes<ZTronAlarmMetadata>, state: AlarmPresentationState, isStale: Bool)
+  let alarmID: AlarmID
+  let artworkName: String?
+  let isStale: Bool
+  let phase: ActivityPhase
+  let stopURL: URL?
+  let subtitle: String
+  let title: String
+  func artwork(maxPixels: Int = 512) -> CGImage?

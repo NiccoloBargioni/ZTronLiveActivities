@@ -1,0 +1,290 @@
+module ZTronLiveActivitiesCore
+protocol ActivityPresenting : Sendable  // conforms to Sendable
+  func activeIDs() async -> [String]  // requirement
+  func enabled() async -> Authorization.Status  // requirement
+  func end(_ activityID: String, phase: ActivityPhaseSnapshot?, dismissAfter: Date?) async  // requirement
+  func request(_ alarm: ScheduledAlarm, phase: ActivityPhaseSnapshot, staleDate: Date?) async throws -> String  // requirement
+  func update(_ activityID: String, phase: ActivityPhaseSnapshot, staleDate: Date?) async  // requirement
+protocol AlarmRinger : Sendable  // conforms to Sendable
+  var isRinging: Bool { get async }  // requirement
+  func keepAlive(_ on: Bool) async  // requirement
+  func ring(_ asset: SoundAsset, loop: Bool, ducking: Bool) async throws  // requirement
+  func stop() async  // requirement
+protocol AlarmServices : Sendable  // conforms to Sendable
+  associatedtype Activities : ActivityPresenting  // requirement
+  associatedtype Clock : ClockBackend  // requirement
+  associatedtype Notifications : NotificationScheduling  // requirement
+  associatedtype Probe : AudibilityProbing  // requirement
+  associatedtype Ringer : AlarmRinger  // requirement
+  associatedtype Time : TimeSource  // requirement
+  var activities: Self.Activities { get }  // requirement
+  var appGroupURL: URL? { get }  // requirement
+  var clock: Self.Clock { get }  // requirement
+  var manifest: HostManifest { get }  // requirement
+  var notifications: Self.Notifications { get }  // requirement
+  var probe: Self.Probe { get }  // requirement
+  var ringer: Self.Ringer { get }  // requirement
+  var storageURL: URL { get }  // requirement
+  var time: Self.Time { get }  // requirement
+protocol AudibilityProbing : Sendable  // conforms to Sendable
+  func focusAuthorization() async -> Authorization.Status  // requirement
+  func probe() async -> Audibility  // requirement
+  func requestFocusAuthorization() async -> Authorization.Status  // requirement
+protocol ClockBackend : Sendable  // conforms to Sendable
+  var rung: DeliveryRung? { get async }  // requirement
+  var updates: AsyncStream<ClockBackendUpdate> { get }  // requirement
+  func authorization() async -> Authorization.Status  // requirement
+  func cancel(_ id: AlarmID) throws  // requirement
+  func requestAuthorization() async -> Authorization.Status  // requirement
+  func schedule(_ alarm: ScheduledAlarm, sound: SoundAsset) async throws  // requirement
+  func scheduledIDs() async -> Set<AlarmID>?  // default implementation
+  func scheduledIDs() async -> Set<AlarmID>?  // requirement
+  func stop(_ id: AlarmID) throws  // requirement
+protocol NotificationScheduling : Sendable  // conforms to Sendable
+  func add(_ requests: [NotificationRequestSpec]) async throws  // requirement
+  func authorization() async -> Authorization  // requirement
+  func deliveredIdentifiers() async -> [(identifier: String, date: Date)]  // requirement
+  func pendingIdentifiers() async -> [String]  // requirement
+  func registerCategories()  // requirement
+  func remove(identifiers: [String])  // requirement
+  func requestAuthorization(critical: Bool) async -> Authorization  // requirement
+protocol TimeSource : Sendable  // conforms to Sendable
+  var now: Date { get }  // requirement
+  func sleep(until date: Date) async throws  // requirement
+enum ActivityPhaseSnapshot  // conforms to Decodable, Encodable, Equatable, Hashable, Sendable
+  case counting(start: Date, fire: Date)
+  case ringing(since: Date)
+  case finished(at: Date)
+  case waiting(next: Date, interval: Span, occurrence: Int, total: Int?)
+  init(from decoder: any Decoder) throws
+enum AlarmError  // conforms to Equatable, Error, Hashable, Sendable
+  case pastDate(Date)
+  case soundUnreadable(String)
+  case budgetExhausted(remaining: Int)
+  case alarmLimitReached
+  case notActivated
+  case registryIncompatible(version: Int)
+  case backend(String)
+enum AlarmEvent  // conforms to Equatable, Hashable, Sendable
+  case scheduled(Delivery)
+  case fired(occurrence: Int, at: Date)
+  case ringing(occurrence: Int)
+  case stopped(StopSource)
+  case cancelled
+  case completed
+  case degraded(from: DeliveryRung, to: DeliveryRung, reason: String)
+  case liveActivity(LiveActivityStatus)
+  case failed(AlarmError)
+enum AlarmSound  // conforms to Equatable, Hashable, Sendable
+  case system
+  case bundled(String)
+  case file(URL)
+  case pcm(PCMTrack)
+  case prepared(SoundAsset)
+enum Bound  // conforms to Decodable, Encodable, Equatable, Hashable, Sendable
+  case never
+  case count(Int)
+  case date(Date)
+  init(from decoder: any Decoder) throws
+enum ClockBackendUpdate  // conforms to Equatable, Hashable, Sendable
+  case scheduled(AlarmID)
+  case alerting(AlarmID)
+  case removed(AlarmID)
+enum DeliveryRung  // conforms to Comparable, Decodable, Encodable, Equatable, Hashable, RawRepresentable, Sendable
+  case inProcessOnly
+  case notification
+  case criticalNotification
+  case privateClock
+  case alarmKit
+  init?(rawValue: Int)
+  static func < (lhs: DeliveryRung, rhs: DeliveryRung) -> Bool
+enum LiveActivityStatus  // conforms to Equatable, Hashable, Sendable
+  case requested(id: String)
+  case deferred(reason: String)
+  case updated
+  case ended
+  case unavailable(reason: String)
+enum Ringing  // conforms to Decodable, Encodable, Equatable, Hashable, Sendable
+  case once
+  case untilStopped(timeout: Span)
+  init(from decoder: any Decoder) throws
+enum Schedule  // conforms to Decodable, Encodable, Equatable, Hashable, Sendable
+  case countdown(Span)
+  case fixed(Date)
+  case clock(hour: Int, minute: Int, repeatsOn: Set<Weekday>)
+  case periodic(every: Span, from: Date?, until: Bound)
+  init(from decoder: any Decoder) throws
+enum StopSource  // conforms to Decodable, Encodable, Equatable, Hashable, Sendable
+  case user
+  case host
+  case timeout
+  case nextOccurrence
+  init(from decoder: any Decoder) throws
+enum Weekday  // conforms to CaseIterable, Decodable, Encodable, Equatable, Hashable, RawRepresentable, Sendable
+  case sunday
+  case monday
+  case tuesday
+  case wednesday
+  case thursday
+  case friday
+  case saturday
+  init?(rawValue: Int)
+struct Alarm  // conforms to Equatable, Hashable, Identifiable, Sendable
+  let id: AlarmID
+  var artworkName: String? { get }
+  var ringing: Ringing { get }
+  var schedule: Schedule { get }
+  var sound: AlarmSound { get }
+  var subtitle: String { get }
+  var title: String { get }
+  var wantsLiveActivity: Bool { get }
+  static func at(_ date: Date) -> Alarm
+  static func at(_ id: AlarmID = .unique(), _ date: Date) -> Alarm
+  static func at(_ id: AlarmID = .unique(), hour: Int, minute: Int) -> Alarm
+  static func countdown(_ id: AlarmID = .unique(), _ span: Span) -> Alarm
+  static func countdown(_ span: Span) -> Alarm
+  static func every(_ id: AlarmID = .unique(), _ interval: Span) -> Alarm
+  static func every(_ interval: Span) -> Alarm
+  func artwork(_ name: String?) -> Alarm
+  func ending(at date: Date) -> Alarm
+  func liveActivity() -> Alarm
+  func noLiveActivity() -> Alarm
+  func occurrences(_ count: Int) -> Alarm
+  func ringsOnce() -> Alarm
+  func ringsUntilStopped(timeout: Span = .minutes(2)) -> Alarm
+  func sound(_ sound: AlarmSound) -> Alarm
+  func starting(at date: Date) -> Alarm
+  func subtitled(_ subtitle: String) -> Alarm
+  func titled(_ title: String) -> Alarm
+  func weekly(_ days: Weekday...) -> Alarm
+struct AlarmID  // conforms to CustomStringConvertible, Decodable, Encodable, Equatable, ExpressibleByExtendedGraphemeClusterLiteral, ExpressibleByStringLiteral, ExpressibleByUnicodeScalarLiteral, Hashable, Sendable
+  init(_ rawValue: String)
+  init(from decoder: any Decoder) throws
+  init(stringLiteral value: String)
+  let rawValue: String
+  var alarmKitUUID: UUID { get }
+  var description: String { get }
+  static func unique() -> AlarmID
+  func encode(to encoder: any Encoder) throws
+struct AlarmTicket  // conforms to Equatable, Hashable, Identifiable, Sendable
+  let alarm: Alarm
+  let delivery: Delivery
+  let id: AlarmID
+  let liveActivityID: String?
+  let nextFireDate: Date?
+  let occurrences: [Date]
+  let scheduledAt: Date
+struct Audibility  // conforms to Equatable, Hashable, Sendable
+  let focus: Audibility.Focus
+  let probedAt: Date
+  let silentMode: Audibility.SilentMode
+  var notificationsAreAudible: Bool { get }
+  enum Focus  // conforms to Equatable, Hashable, Sendable
+    case active
+    case inactive
+    case unknown
+    case notAuthorized
+  enum SilentMode  // conforms to Equatable, Hashable, Sendable
+    case on
+    case off
+    case unknown
+struct Authorization  // conforms to Equatable, Hashable, Sendable
+  let alarms: Authorization.Status
+  let criticalAlerts: Authorization.Status
+  let focusStatus: Authorization.Status
+  let liveActivities: Authorization.Status
+  let notifications: Authorization.Status
+  let timeSensitive: Authorization.Status
+  var bestRung: DeliveryRung { get }
+  enum Status  // conforms to Equatable, Hashable, Sendable
+    case notDetermined
+    case denied
+    case authorized
+    case provisional
+    case restricted
+    case unavailable
+struct Delivery  // conforms to Decodable, Encodable, Equatable, Hashable, Sendable
+  init(from decoder: any Decoder) throws
+  let breaksThroughFocus: Bool
+  let breaksThroughSilentMode: Bool
+  let burstCount: Int
+  let customSoundInBackground: Bool
+  let materializedOccurrences: Int
+  let precision: Span
+  let rung: DeliveryRung
+  let survivesTermination: Bool
+  let timeoutEnforced: Bool
+struct HostManifest  // conforms to Equatable, Hashable, Sendable
+  init(supportsLiveActivities: Bool, hasAlarmKitUsageDescription: Bool, hasFocusUsageDescription: Bool, hasAudioBackgroundMode: Bool, urlScheme: String?, appGroup: String?)
+  let appGroup: String?
+  let hasAlarmKitUsageDescription: Bool
+  let hasAudioBackgroundMode: Bool
+  let hasFocusUsageDescription: Bool
+  let supportsLiveActivities: Bool
+  let urlScheme: String?
+struct NotificationRequestSpec  // conforms to Equatable, Hashable, Sendable
+  let body: String
+  let critical: Bool
+  let identifier: String
+  let soundFileName: String?
+  let threadIdentifier: String
+  let title: String
+  let trigger: NotificationRequestSpec.Trigger
+  let userInfo: [String : String]
+  enum Trigger  // conforms to Equatable, Hashable, Sendable
+    case at(Date)
+    case weekly(weekday: Weekday, hour: Int, minute: Int)
+    case repeating(every: Span)
+struct Occurrence  // conforms to Decodable, Encodable, Equatable, Hashable, Sendable
+  init(from decoder: any Decoder) throws
+  let date: Date
+  let fired: Bool
+  let index: Int
+  let requestIdentifiers: [String]
+struct PCMTrack  // conforms to Equatable, Hashable, Sendable
+  let channels: Int
+  let sampleRate: Double
+  let samples: [Float]
+  var duration: Span { get }
+  static func mono(sampleRate: Double = 44_100) -> PCMTrack
+  static func stereo(sampleRate: Double = 44_100) -> PCMTrack
+  func appending(_ samples: [Float]) -> PCMTrack
+  func appendingSilence(_ duration: Span) -> PCMTrack
+  func appendingSine(frequency: Double, duration: Span, amplitude: Float = 0.5) -> PCMTrack
+  func repeated(_ times: Int) -> PCMTrack
+struct ScheduledAlarm  // conforms to Decodable, Encodable, Equatable, Hashable, Sendable
+  init(from decoder: any Decoder) throws
+  let alarmKitID: UUID?
+  let artworkName: String?
+  let asset: SoundAsset
+  let criticalAlerts: Bool
+  let delivery: Delivery
+  let id: AlarmID
+  let keepAlive: Bool
+  let liveActivityID: String?
+  let occurrences: [Occurrence]
+  let ringing: Ringing
+  let schedule: Schedule
+  let scheduledAt: Date
+  let subtitle: String
+  let title: String
+  let wantsLiveActivity: Bool
+struct SoundAsset  // conforms to Decodable, Encodable, Equatable, Hashable, Sendable
+  init(from decoder: any Decoder) throws
+  let bundledFileName: String?
+  let digest: String
+  let duration: Span
+  let notificationDuration: Span
+  let notificationFileName: String?
+  let playbackURL: URL?
+struct Span  // conforms to AdditiveArithmetic, Comparable, Decodable, Encodable, Equatable, Hashable, Sendable
+  init(from decoder: any Decoder) throws
+  static let zero: Span
+  let seconds: TimeInterval
+  static func hours(_ h: Double) -> Span
+  static func minutes(_ m: Double) -> Span
+  static func seconds(_ s: TimeInterval) -> Span
+  func encode(to encoder: any Encoder) throws
+  static func + (lhs: Span, rhs: Span) -> Span
+  static func - (lhs: Span, rhs: Span) -> Span
+  static func < (lhs: Span, rhs: Span) -> Bool

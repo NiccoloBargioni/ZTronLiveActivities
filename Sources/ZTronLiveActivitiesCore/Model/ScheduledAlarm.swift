@@ -15,7 +15,7 @@ public struct SoundAsset: Hashable, Sendable, Codable {
     /// For `.bundled` sounds already in caf/wav/aiff form (rung A2).
     public let bundledFileName: String?
 
-    public init(digest: String, notificationFileName: String?, playbackURL: URL?, duration: Span,
+    package init(digest: String, notificationFileName: String?, playbackURL: URL?, duration: Span,
                 notificationDuration: Span, bundledFileName: String?) {
         self.digest = digest
         self.notificationFileName = notificationFileName
@@ -26,7 +26,7 @@ public struct SoundAsset: Hashable, Sendable, Codable {
     }
 
     /// The asset of `AlarmSound.system`.
-    public static let system = SoundAsset(digest: "system", notificationFileName: nil, playbackURL: nil,
+    package static let system = SoundAsset(digest: "system", notificationFileName: nil, playbackURL: nil,
                                           duration: .seconds(2), notificationDuration: .seconds(2), bundledFileName: nil)
 }
 
@@ -39,7 +39,7 @@ public struct Occurrence: Hashable, Sendable, Codable {
     public let requestIdentifiers: [String]
     public let fired: Bool
 
-    public init(date: Date, index: Int, requestIdentifiers: [String], fired: Bool) {
+    package init(date: Date, index: Int, requestIdentifiers: [String], fired: Bool) {
         self.date = date
         self.index = index
         self.requestIdentifiers = requestIdentifiers
@@ -50,7 +50,7 @@ public struct Occurrence: Hashable, Sendable, Codable {
 /// The registry's record of a scheduled alarm (SPEC §4.6) and the snapshot the rungs receive (§5).
 public struct ScheduledAlarm: Hashable, Sendable, Codable {
     /// Where the sound came from, so a restored ticket can report `alarm.sound`.
-    public enum SoundOrigin: Hashable, Sendable, Codable {
+    package enum SoundOrigin: Hashable, Sendable, Codable {
         case system
         case bundled(String)
         case file(URL)
@@ -65,7 +65,7 @@ public struct ScheduledAlarm: Hashable, Sendable, Codable {
     public let ringing: Ringing
     public let wantsLiveActivity: Bool
     public let artworkName: String?
-    public let soundOrigin: SoundOrigin
+    package let soundOrigin: SoundOrigin
     public let asset: SoundAsset
     public let scheduledAt: Date
     public let delivery: Delivery
@@ -76,7 +76,7 @@ public struct ScheduledAlarm: Hashable, Sendable, Codable {
     public let keepAlive: Bool
     public let criticalAlerts: Bool
 
-    public init(alarm: Alarm, asset: SoundAsset, scheduledAt: Date, delivery: Delivery, occurrences: [Occurrence],
+    package init(alarm: Alarm, asset: SoundAsset, scheduledAt: Date, delivery: Delivery, occurrences: [Occurrence],
                 liveActivityID: String?, alarmKitID: UUID?, keepAlive: Bool, criticalAlerts: Bool) {
         id = alarm.id
         schedule = alarm.schedule
@@ -102,7 +102,7 @@ public struct ScheduledAlarm: Hashable, Sendable, Codable {
     }
 
     /// The alarm as the host declared it, with `.prepared(asset)` standing in for a `.pcm` source.
-    public var alarm: Alarm {
+    package var alarm: Alarm {
         let sound: AlarmSound
         switch soundOrigin {
         case .system: sound = .system

@@ -8,7 +8,7 @@ import Foundation
 /// attributes and the registry key. Re-scheduling an id that is already scheduled replaces the alarm.
 public struct AlarmID: Hashable, Sendable, Codable, ExpressibleByStringLiteral, CustomStringConvertible {
     /// The maximum size of `rawValue` in UTF-8 bytes (I-1).
-    public static let maximumBytes = 128
+    package static let maximumBytes = 128
 
     /// The identifier text: never empty, at most 128 UTF-8 bytes (I-1).
     public let rawValue: String

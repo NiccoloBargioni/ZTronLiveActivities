@@ -11,7 +11,7 @@ public struct ZTronAlarmMetadata: AlarmMetadata {
     public let subtitle: String
     public let artworkName: String?
 
-    public init(alarmID: AlarmID, title: String, subtitle: String, artworkName: String?) {
+    package init(alarmID: AlarmID, title: String, subtitle: String, artworkName: String?) {
         self.alarmID = alarmID
         self.title = title
         self.subtitle = subtitle

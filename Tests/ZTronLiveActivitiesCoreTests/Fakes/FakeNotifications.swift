@@ -12,6 +12,8 @@ final class FakeNotifications: NotificationScheduling, @unchecked Sendable {
         var pending: [NotificationRequestSpec] = []
         var delivered: [(identifier: String, date: Date)] = []
         var removals: [[String]] = []
+        /// `DispatchTime` uptime of every `remove(identifiers:)`, for T-PRF-1 (SPEC §11: the fakes record the time).
+        var removalTimes: [UInt64] = []
         var addFailure: Error?
         var categoryRegistrations = 0
     }
@@ -47,9 +49,11 @@ final class FakeNotifications: NotificationScheduling, @unchecked Sendable {
     }
 
     func remove(identifiers: [String]) {
+        let now = DispatchTime.now().uptimeNanoseconds
         log.record("notifications.remove(\(identifiers.sorted()))")
         state.modify { state in
             state.removals.append(identifiers.sorted())
+            state.removalTimes.append(now)
             state.pending.removeAll { identifiers.contains($0.identifier) }
             state.delivered.removeAll { identifiers.contains($0.identifier) }
         }
@@ -78,6 +82,7 @@ final class FakeNotifications: NotificationScheduling, @unchecked Sendable {
     var pendingSpecs: [NotificationRequestSpec] { state.read(\.pending) }
     var added: [NotificationRequestSpec] { state.read(\.added) }
     var removals: [[String]] { state.read(\.removals) }
+    var removalTimes: [UInt64] { state.read(\.removalTimes) }
     var removed: Set<String> { Set(removals.flatMap { $0 }) }
     var delivered: [String] { state.read { $0.delivered.map(\.identifier) } }
 

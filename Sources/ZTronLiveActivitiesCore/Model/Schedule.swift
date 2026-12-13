@@ -22,7 +22,7 @@ public enum Schedule: Hashable, Sendable, Codable {
     case periodic(every: Span, from: Date?, until: Bound)
 
     /// True for `.periodic`.
-    public var isPeriodic: Bool {
+    package var isPeriodic: Bool {
         if case .periodic = self { return true }
         return false
     }

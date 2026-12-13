@@ -122,5 +122,25 @@ import ZTronLiveActivitiesCore
         #expect(CountdownDisplay(Self.snapshot(.paused(remaining: .seconds(5)))).interval == nil)
         #expect(CountdownText.clock(3_725) == "1:02:05" && CountdownText.clock(65) == "1:05" && CountdownText.clock(-3) == "0:00")
     }
+
+    /// §8.2: `keylineTint` defaults to `nil` (protocol extension) for a presentation that does not declare one; the
+    /// default presentation tints with its accent.
+    @Test func keylineTintDefaultsToNone() {
+        #expect(BarePresentation().keylineTint == nil)
+        #expect(CountdownPresentation().keylineTint == .orange)
+        #expect(Self.render(BarePresentation().lockScreen(Self.snapshot(.finished(at: Self.now)))) != nil)
+    }
+}
+
+/// A presentation that keeps every default of §8.2 (no keyline tint), with plain generic views.
+private struct BarePresentation: ActivityPresentation {
+    func lockScreen(_ snapshot: ActivitySnapshot) -> some View { Text(snapshot.title) }
+    func expandedLeading(_ snapshot: ActivitySnapshot) -> some View { EmptyView() }
+    func expandedTrailing(_ snapshot: ActivitySnapshot) -> some View { EmptyView() }
+    func expandedCenter(_ snapshot: ActivitySnapshot) -> some View { Text(snapshot.title) }
+    func expandedBottom(_ snapshot: ActivitySnapshot) -> some View { EmptyView() }
+    func compactLeading(_ snapshot: ActivitySnapshot) -> some View { Image(systemName: "timer") }
+    func compactTrailing(_ snapshot: ActivitySnapshot) -> some View { EmptyView() }
+    func minimal(_ snapshot: ActivitySnapshot) -> some View { Image(systemName: "timer") }
 }
 #endif

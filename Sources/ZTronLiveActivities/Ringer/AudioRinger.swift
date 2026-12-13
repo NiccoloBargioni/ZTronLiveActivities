@@ -46,10 +46,17 @@ package actor AudioRinger: AlarmRinger {
 
     /// `player.stop()` first (≤ 20 ms to silence), then the session is released unless the keep-alive loop still plays.
     package func stop() async {
-        player?.stop()
+        if let ringing = player {
+            ringing.stop()
+            lastSilence = (DispatchTime.now().uptimeNanoseconds, ringing.isPlaying)
+        }
         player = nil
         settleSession()
     }
+
+    /// When `stop()` last silenced a ring (`DispatchTime` uptime, nanoseconds) and whether that player still reported
+    /// playing right after its `stop()`: what T-PRF-2 times (SPEC §11: `stop()` → `isPlaying == false`).
+    package private(set) var lastSilence: (uptime: UInt64, stillPlaying: Bool)?
 
     package var isRinging: Bool { player?.isPlaying ?? false }
 

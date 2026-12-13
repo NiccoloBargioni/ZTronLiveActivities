@@ -23,7 +23,7 @@ final class ModifiersUITests: XCTestCase {
         XCTAssertEqual(countdown.label, "--:--")
 
         // Life one: on → scheduled, digits; the chime fires once → Done, the toggle turns off.
-        flip(toggle)
+        flip(toggle, to: "1")
         expect(lastEvent, "label CONTAINS 'scheduled'", timeout: 15)
         expect(countdown, "label MATCHES '.*[0-9].*'", timeout: 5)
         XCTAssertEqual(toggle.value as? String, "1")
@@ -35,7 +35,7 @@ final class ModifiersUITests: XCTestCase {
         XCTAssertEqual(lastEvent.label.components(separatedBy: "ringing 1").count - 1, 1, "one ring: \(lastEvent.label)")
 
         // Life two: on again → scheduled; cancelled from the engine → toggle off, "cancelled", no countdown.
-        flip(toggle)
+        flip(toggle, to: "1")
         expect(lastEvent, "label MATCHES '.*scheduled.*scheduled.*'", timeout: 15)
         expect(countdown, "label MATCHES '.*[0-9].*'", timeout: 5)
         app.buttons["cancelButton"].tap()
@@ -65,9 +65,17 @@ final class ModifiersUITests: XCTestCase {
         wait(for: [expectation(for: NSPredicate(format: predicate), evaluatedWith: element)], timeout: timeout)
     }
 
-    /// SwiftUI's `Toggle` is a switch that may wrap a second switch (iOS 17+); the innermost one takes the tap.
-    private func flip(_ toggle: XCUIElement) {
-        let inner = toggle.switches.firstMatch
-        if inner.exists { inner.tap() } else { toggle.tap() }
+    /// SwiftUI's `Toggle` is a switch that may wrap a second switch (iOS 17+); the innermost one takes the tap. The
+    /// banner of life one's notification (rung D, presented in the foreground, §6.4) can cover the switch on a small
+    /// screen (iPhone SE (3rd generation)) and swallow a tap while it leaves, so the tap is repeated until the switch
+    /// reports `value` (a tap that took effect is never repeated: the switch already reports it).
+    private func flip(_ toggle: XCUIElement, to value: String) {
+        for _ in 0 ..< 3 {
+            let inner = toggle.switches.firstMatch
+            if inner.exists { inner.tap() } else { toggle.tap() }
+            let flipped = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: toggle)
+            if XCTWaiter.wait(for: [flipped], timeout: 5) == .completed { return }
+        }
+        XCTFail("the switch never reported \(value)")
     }
 }

@@ -19,9 +19,11 @@ final class CapturingDelegate: NSObject, UNUserNotificationCenterDelegate, @unch
 }
 
 /// T-SYS-7 (R-14): the delegate path. `UNNotificationResponse` has no public initialiser and `didReceive` fires only on a
-/// user interaction, so `AlarmCenter.handle(_:)` cannot be driven here; its pieces are: `presentationOptions(for:)` and
-/// the delegate object on real presented notifications (ours and a foreign one), and the engine call the Stop action
-/// and a dismissal make, `stop(_:by: .user)`, which leaves no pending request and emits `.stopped(.user)`.
+/// user interaction, so `AlarmCenter.handle(_:)` is driven through what it forwards to, `handle(action:on:)`, with real
+/// presented notifications (ours and a foreign one): the default tap only opens the app, the Stop action stops the
+/// ringing alarm as the user (`.stopped(.user)`, no pending request left), a dismissal of a stopped alarm is a no-op,
+/// a foreign notification is not ours. `presentationOptions(for:)` and the delegate object answer on the same
+/// notifications.
 @Suite(.serialized, .enabled("needs the test host with notifications granted") { await TestHostEnvironment.isGranted() })
 struct SystemDelegateTests {
     @Test func presentationOptionsAndTheUserStop() async throws {
@@ -57,12 +59,17 @@ struct SystemDelegateTests {
 
             await collect(&events, until: .ringing(occurrence: 1))
             #expect(await h.services.ringer.isRinging)
-            await h.engine.stop(id, by: .user)
+            #expect(alarmCenter.handle(action: UNNotificationDefaultActionIdentifier, on: ours), "ours: the tap opens the app")
+            #expect(alarmCenter.handle(action: NotificationRung.stopAction, on: foreign) == false)
+            #expect(await settle(seconds: 1) { await !h.services.ringer.isRinging } == false, "neither stops anything")
+            #expect(alarmCenter.handle(action: NotificationRung.stopAction, on: ours))
             #expect(await next(&events) == .stopped(.user))
             #expect(await next(&events) == .completed)
             #expect(await events.next() == nil)
             #expect(await h.services.ringer.isRinging == false)
             #expect(await settle { await h.pending().isEmpty })
+            #expect(alarmCenter.handle(action: UNNotificationDismissActionIdentifier, on: ours), "still ours, nothing left to stop")
+            #expect(await h.engine.ticket(id) == nil)
             center.removePendingNotificationRequests(withIdentifiers: [foreignID])
             center.removeDeliveredNotifications(withIdentifiers: [foreignID])
         }

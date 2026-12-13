@@ -63,9 +63,8 @@ public struct ActivitySnapshot: Hashable, Sendable {
             phase = .counting(start: countdown.startDate, fire: countdown.fireDate)
         case .paused(let paused):
             phase = .paused(remaining: .seconds(paused.totalCountdownDuration - paused.previouslyElapsedDuration))
-        case .alert:
-            phase = .ringing(since: Date())
-        @unknown default:
+        default:
+            // `.alert`, and any mode a later SDK adds, shows as ringing.
             phase = .ringing(since: Date())
         }
         self.isStale = isStale
@@ -75,14 +74,20 @@ public struct ActivitySnapshot: Hashable, Sendable {
     /// The artwork stored with `AlarmCenter.storeArtwork(_:named:)`, decoded through ImageIO from the App Group the
     /// running process declares in its own `Info.plist` (`ArtworkStore.main`); `nil` without a name, a group or a file.
     public func artwork(maxPixels: Int = 512) -> CGImage? {
-        guard let artworkName, let store = ArtworkStore.main else { return nil }
+        artwork(maxPixels: maxPixels, in: ArtworkStore.main)
+    }
+
+    /// `artwork(maxPixels:)` read from `store`, which is evaluated only for a snapshot with a name; `nil` without a name
+    /// or a store.
+    package func artwork(maxPixels: Int, in store: @autoclosure () -> ArtworkStore?) -> CGImage? {
+        guard let artworkName, let store = store() else { return nil }
         return store.image(named: artworkName, maxPixels: maxPixels)
     }
 }
 
 extension ActivityPhase {
     /// The engine's phase as the widget's phase.
-    public init(_ snapshot: ActivityPhaseSnapshot) {
+    package init(_ snapshot: ActivityPhaseSnapshot) {
         switch snapshot {
         case .counting(let start, let fire): self = .counting(start: start, fire: fire)
         case .ringing(let since): self = .ringing(since: since)

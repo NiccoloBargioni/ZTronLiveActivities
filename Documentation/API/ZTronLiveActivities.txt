@@ -1,0 +1,36 @@
+module ZTronLiveActivities
+@MainActor struct AlarmCountdown  // conforms to Sendable, View
+  @MainActor init(_ id: AlarmID)
+  @MainActor var body: some View { get }
+  @MainActor func showingHours() -> AlarmCountdown
+struct AlarmCenter  // conforms to Sendable
+  static var system: AlarmCenter { get }
+  var audibility: AsyncStream<Audibility> { get }
+  var authorization: Authorization { get async }
+  var events: AsyncStream<(id: AlarmID, event: AlarmEvent)> { get }
+  var tickets: [AlarmTicket] { get async }
+  func activate()
+  func cancel(_ id: AlarmID)
+  func cancelAll()
+  func events(of id: AlarmID) -> AsyncStream<AlarmEvent>
+  func forwardingNotifications() -> AlarmCenter
+  func handle(_ response: UNNotificationResponse) -> Bool
+  func handle(_ url: URL) -> Bool
+  func keepingAliveInBackground() -> AlarmCenter
+  func presentationOptions(for notification: UNNotification) -> UNNotificationPresentationOptions?
+  func probeAudibility() async -> Audibility
+  func reconcile()
+  func requestAuthorization() async -> Authorization
+  func schedule(_ alarm: Alarm) async throws -> AlarmTicket
+  func stop(_ id: AlarmID)
+  func storeArtwork(_ image: CGImage, named name: String) throws
+  func ticket(_ id: AlarmID) async -> AlarmTicket?
+  func withCriticalAlerts() -> AlarmCenter
+extension SwiftUICore.EnvironmentValues
+  var alarmCenter: AlarmCenter { get set }
+extension SwiftUICore.View
+  @MainActor func alarm(_ alarm: Alarm, isActive: Binding<Bool>) -> some View
+  @MainActor func alarmCenter(_ center: AlarmCenter) -> some View
+  @MainActor func onAlarmEvent(_ id: AlarmID, perform action: @escaping @MainActor @Sendable (AlarmEvent) -> Void) -> some View
+  @MainActor func onAlarmEvents(perform action: @escaping @MainActor @Sendable (AlarmID, AlarmEvent) -> Void) -> some View
+  @MainActor func onAudibilityChange(perform action: @escaping @MainActor @Sendable (Audibility) -> Void) -> some View

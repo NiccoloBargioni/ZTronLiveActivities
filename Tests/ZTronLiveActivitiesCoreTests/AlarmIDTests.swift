@@ -83,6 +83,7 @@ import Testing
     @Test func sundayIsOne() {
         #expect(Weekday.sunday.calendarWeekday == 1)
         #expect(Weekday.saturday.calendarWeekday == 7)
+        #expect(Weekday.allCases.map(\.rawValue) == Array(1 ... 7), "Calendar numbering in declaration order (§4.2)")
     }
 }
 

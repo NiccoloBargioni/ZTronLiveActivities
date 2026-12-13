@@ -5,8 +5,8 @@ public enum Weekday: Int, Hashable, Sendable, Codable, CaseIterable {
     case sunday = 1, monday, tuesday, wednesday, thursday, friday, saturday
 
     /// The `Calendar.component(.weekday, from:)` value of this day.
-    public var calendarWeekday: Int { rawValue }
+    package var calendarWeekday: Int { rawValue }
 
     /// The day for a `Calendar` weekday number; `nil` outside 1…7.
-    public init?(calendarWeekday: Int) { self.init(rawValue: calendarWeekday) }
+    package init?(calendarWeekday: Int) { self.init(rawValue: calendarWeekday) }
 }
