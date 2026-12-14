@@ -6,16 +6,23 @@ import ZTronLiveActivitiesCore
 /// The attributes of the package's own Live Activity (SPEC §8.1); their encoded size stays under 4 KB (I-2, T-ACT-2).
 @available(iOS 16.2, *)
 public struct TimerActivityAttributes: ActivityAttributes, Sendable {
+    /// The activity's changing part: the phase the engine last presented, updated as the alarm moves on (§5.3, §8.6).
     public struct ContentState: Codable, Hashable, Sendable {
+        /// What the activity shows; `ActivitySnapshot` maps it case by case onto `ActivityPhase`.
         public let phase: ActivityPhaseSnapshot
 
         package init(phase: ActivityPhaseSnapshot) { self.phase = phase }
     }
 
+    /// The alarm the activity belongs to (§4.1).
     public let alarmID: AlarmID
+    /// The alarm's title, ≤ 120 characters (I-2).
     public let title: String
+    /// The alarm's subtitle, ≤ 120 characters (I-2).
     public let subtitle: String
+    /// The alarm's artwork name, ≤ 64 characters (I-2); `nil` without artwork.
     public let artworkName: String?
+    /// How the alarm rings: once, or until stopped (§4.2).
     public let ringing: Ringing
     /// `<scheme>://ztron-alarm/stop/<id>` when the host declares a scheme (§8.5).
     public let schemeStopURL: URL?

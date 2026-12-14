@@ -45,6 +45,34 @@ import Testing
         }
     }
 
+    /// A chime that the scene's background leaves to its notification's sound is not rung E's to ring, so a stop of
+    /// the periodic `p` finds nothing ringing: no `.stopped`, whether it lands while the fire tops up (parked in
+    /// `pendingIdentifiers`, `.fired` already out) or after the fire. `p` keeps its next occurrence.
+    @Test(arguments: [true, false]) func aStopOfABackgroundChimeFindsNothingRinging(whileItFires: Bool) async throws {
+        try await withHarness { h in
+            let p: AlarmID = "p"
+            var events = await h.engine.events(of: p).makeAsyncIterator()
+            let ticket = try await h.engine.schedule(.every(p, .seconds(30)).occurrences(2), keepAlive: false,
+                                                     criticalAlerts: false)
+            await h.engine.setForeground(false)
+            let first = Self.t0.addingTimeInterval(30)
+            if whileItFires {
+                await h.parkTheLoop(at: first)
+                await h.engine.stop(p)
+                h.notifications.pendingGate.open()
+            } else {
+                h.time.advance(to: first)
+                #expect(await h.time.armed() == first.addingTimeInterval(30), "the fire is over")
+                await h.engine.stop(p)
+            }
+            #expect(await h.time.armed() == first.addingTimeInterval(30), "asleep until occurrence 2")
+            await h.engine.cancel(p)
+            #expect(await collect(&events, until: .cancelled)
+                == [.scheduled(ticket.delivery), .fired(occurrence: 1, at: first)])
+            #expect(h.ringer.rings.isEmpty && h.ringer.stops == 0)
+        }
+    }
+
     @Test func backgroundAlarmGradeOnANotificationRungRings() async throws {
         try await withHarness { h in
             let id: AlarmID = "bg-alarm"

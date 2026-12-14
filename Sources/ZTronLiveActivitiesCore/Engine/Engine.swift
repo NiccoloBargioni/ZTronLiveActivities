@@ -28,7 +28,30 @@ package actor Engine<Services: AlarmServices> {
     /// not hold their alarms yet), counted per digest.
     var placing: [String: Int] = [:]
     var ring: Scheduler.Ring?
+    /// Every occurrence fired since the fire loop read its current due list (I-6), which that list's entries are
+    /// checked against; the loop starts it anew right before it reads each list (`handleWake`).
+    var firedLog = Scheduler.FiredLog()
+    /// Per alarm, the occurrence an on-time in-process fire marked fired and is about to ring on rung E (never a chime
+    /// that the scene's background leaves to its notification on C/D, §6.4), until the fire sets the ring or finds it
+    /// cannot ring (late by now, a failed ringer). A stop or a removal from the clock ends it like an alert (one
+    /// `.stopped`, then it is forgotten), a cancel or any removal forgets it, and the fire, finding it forgotten, rings
+    /// it no further: its ringer never starts, or is silenced at once if it was starting.
+    var firing: [AlarmID: Occurrence] = [:]
+    /// Per alarm, the occurrence whose fire AlarmKit's `.alerting` reported, rung E not ringing it: the system rings it
+    /// until a stop or a removal from the clock ends it with `.stopped`, or the alarm's next in-process fire; until
+    /// then reconciliation's step (1) leaves the alarm alone.
+    var alerted: [AlarmID: Occurrence] = [:]
+    /// The alarms a refresh reported missed occurrences of (`refreshAll`), each with its generation (`scheduledAt`), in
+    /// report order: a report is half of a fire, and each owes the other half, the after-fire step (`afterRing`:
+    /// complete, or show the next occurrence). The fire loop pays them at the end of a wake (`settleReported`) and
+    /// wakes at once for one recorded outside a wake; `afterRing`, a stop and a removal from the clock run the step
+    /// themselves and forget the alarm's entries, and a cancel that ends the alarm's ring forgets them (it needs none).
+    var owedAfterSteps: [(id: AlarmID, generation: Date)] = []
     var schedulerTask: Task<Void, Never>?
+    /// Whether the fire loop runs: activation's reconciliation is done (it ends before the loop starts) and no shutdown
+    /// came since, so a missed occurrence a refresh finds came due while the process was alive, and the loop would have
+    /// fired it late. A stop's or a cancel's top-up then reports it on every rung, as the loop's own do (`refreshAll`).
+    var loopRuns: Bool { schedulerTask != nil }
     var sleeper: Task<Void, Error>?
     var observers: [Task<Void, Never>] = []
     /// The reconciliation a scene activation started and has not finished (§9.2, T-UI-3): later activations join it.
@@ -118,6 +141,12 @@ package actor Engine<Services: AlarmServices> {
 
     func index(of id: AlarmID) -> Int? { registry.alarms.firstIndex { $0.id == id } }
 
+    /// The position of `alarm`'s own generation: its id, scheduled at the same instant. After a suspension a call acts
+    /// only on the alarm it found before it: a replacement placed meanwhile under the same id is another alarm (R-24).
+    func index(of alarm: ScheduledAlarm) -> Int? {
+        index(of: alarm.id).flatMap { registry.alarms[$0].scheduledAt == alarm.scheduledAt ? $0 : nil }
+    }
+
     /// Writes the registry atomically and re-arms the scheduler: the end of every mutation.
     func commit() {
         do {
@@ -131,13 +160,16 @@ package actor Engine<Services: AlarmServices> {
     /// Ends the alarm: its requests leave the system (`clearing`: every request, pending and delivered, after a stop or
     /// cancel by the host or the user; otherwise only the burst siblings `k > 0`, so a fired occurrence's `.0` stays as
     /// the record of the fire), its activity ends, `event` is emitted and, unless the id is being replaced (R-24: the
-    /// same id lives on), its streams finish.
+    /// same id lives on), its streams finish. An alert it remembered goes with it, and so does a fire of it in flight,
+    /// which then rings no further (its ringer never starts, or is silenced at once if it was starting).
     func remove(at position: Int, event: AlarmEvent, finished: ActivityPhaseSnapshot?, dismissAfter: Date?, clearing: Bool,
                 finishing: Bool = true) async {
         let alarm = registry.alarms[position]
         let identifiers = clearing ? alarm.requestIdentifiers : alarm.occurrences.flatMap(Reconciler.siblings(of:))
         if !identifiers.isEmpty { services.notifications.remove(identifiers: identifiers) }
         registry.alarms.remove(at: position)
+        alerted[alarm.id] = nil
+        firing[alarm.id] = nil
         await endActivity(of: alarm, phase: finished, dismissAfter: dismissAfter)
         emit(event, for: alarm.id)
         if finishing { bus.finish(alarm.id) }

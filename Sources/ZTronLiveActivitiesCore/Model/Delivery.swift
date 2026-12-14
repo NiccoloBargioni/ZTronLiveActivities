@@ -13,16 +13,20 @@ public enum DeliveryRung: Int, Hashable, Sendable, Codable, Comparable {
     /// A: AlarmKit (iOS 26+).
     case alarmKit
 
+    /// Compares raw values: the greater rung gives the stronger guarantee (E < D < C < B < A).
     public static func < (lhs: DeliveryRung, rhs: DeliveryRung) -> Bool { lhs.rawValue < rhs.rawValue }
 }
 
 /// What the platform guarantees for a scheduled alarm (SPEC §4.2, D-3).
 public struct Delivery: Hashable, Sendable, Codable {
+    /// The mechanism the alarm is scheduled on (§4.5): the rung whose system objects exist for it (I-7).
     public let rung: DeliveryRung
     /// False only for `.inProcessOnly`.
     public let survivesTermination: Bool
     /// Guaranteed by the rung while the app is dead.
     public let breaksThroughSilentMode: Bool
+    /// Guaranteed by the rung while the app is dead: true on A, B and C; on D only when
+    /// `Authorization.timeSensitive` is `.authorized` (D-3).
     public let breaksThroughFocus: Bool
     /// False when the rung can only play the system sound in the background (§4.4).
     public let customSoundInBackground: Bool
@@ -52,11 +56,32 @@ public struct Delivery: Hashable, Sendable, Codable {
 
 /// The result of the Silent Mode and Focus probes (SPEC §4.2, §7.5). `.unknown` is a valid answer.
 public struct Audibility: Hashable, Sendable {
-    public enum SilentMode: Hashable, Sendable { case on, off, unknown }
-    public enum Focus: Hashable, Sendable { case active, inactive, unknown, notAuthorized }
+    /// Silent Mode (the ringer switch or the Action Button) as the probe measured it (§7.5).
+    public enum SilentMode: Hashable, Sendable {
+        /// Silent Mode is on: ordinary notifications play no sound (`notificationsAreAudible == false`).
+        case on
+        /// Silent Mode is off.
+        case off
+        /// The probe could not tell: it did not play, or the timing fell between its thresholds (§7.5).
+        case unknown
+    }
+    /// The Focus status as `INFocusStatusCenter` reports it (§7.5, F-13).
+    public enum Focus: Hashable, Sendable {
+        /// A Focus is on (`isFocused == true`).
+        case active
+        /// No Focus is on (`isFocused == false`).
+        case inactive
+        /// Reading is authorized but the system gives no answer (`isFocused == nil`).
+        case unknown
+        /// The app is not authorized to read the Focus status (F-13).
+        case notAuthorized
+    }
 
+    /// The Silent Mode reading.
     public let silentMode: SilentMode
+    /// The Focus reading.
     public let focus: Focus
+    /// When the reading was taken.
     public let probedAt: Date
 
     package init(silentMode: SilentMode, focus: Focus, probedAt: Date) {
@@ -71,7 +96,23 @@ public struct Audibility: Hashable, Sendable {
 
 /// The permissions and capabilities the ladder reads (SPEC §4.2, §6.3).
 public struct Authorization: Hashable, Sendable {
-    public enum Status: Hashable, Sendable { case notDetermined, denied, authorized, provisional, restricted, unavailable }
+    /// A permission or capability state, mapped from each framework's own status (§6.3).
+    public enum Status: Hashable, Sendable {
+        /// Not asked yet; counts as not eligible, and `schedule` never asks (D-4).
+        case notDetermined
+        /// The user declined.
+        case denied
+        /// Granted.
+        case authorized
+        /// Provisional or ephemeral notification authorization: enough for rung D, not for C (D-1).
+        case provisional
+        /// Restricted by the system: the user cannot grant it. No v1 service reports it; a restricted Focus permission
+        /// reads `.unavailable` (Appendix C-23).
+        case restricted
+        /// Not offered here: the OS version, the host's keys or entitlements or the center's mode rule it out, or the
+        /// system restricts it (Focus, Appendix C-23).
+        case unavailable
+    }
 
     /// Alert + sound.
     public let notifications: Status

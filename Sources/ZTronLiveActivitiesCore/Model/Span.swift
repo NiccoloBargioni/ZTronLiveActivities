@@ -34,8 +34,10 @@ public struct Span: Hashable, Sendable, Codable, Comparable, AdditiveArithmetic 
     /// The empty span.
     public static let zero = Span(0)
 
+    /// Orders spans by `seconds`.
     public static func < (lhs: Span, rhs: Span) -> Bool { lhs.seconds < rhs.seconds }
 
+    /// The sum of both lengths, sanitised like every span (I-1).
     public static func + (lhs: Span, rhs: Span) -> Span { Span(lhs.seconds + rhs.seconds) }
 
     /// Subtraction clamps at zero: a span never goes negative.

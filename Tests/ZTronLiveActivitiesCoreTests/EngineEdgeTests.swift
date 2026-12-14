@@ -128,10 +128,16 @@ import Testing
         _ = try await h.engine.schedule(.every(p, .seconds(30)).occurrences(4), keepAlive: false, criticalAlerts: false)
         await h.engine.shutdown()
         h.time.advance(by: 35)
+        // Occurrence 1 came due 5 s ago (its notification rang) and the fire loop never fired it: the stop counts it as
+        // fired (I-6) instead of leaving it for the loop to ring after the stop.
+        var events = await h.engine.events(of: p).makeAsyncIterator()
         await h.engine.stop(p)
         #expect(h.notifications.removals.first == ["ztron.p.1.0"])
         #expect(h.notifications.pending == ["ztron.p.2.0", "ztron.p.3.0", "ztron.p.4.0"])
-        #expect(await h.engine.ticket(p)?.occurrences.count == 4)
+        #expect(await h.engine.ticket(p)?.occurrences.count == 3)
+        await h.engine.cancel(p)
+        #expect(await collect(&events, until: .cancelled)
+            == [.fired(occurrence: 1, at: Self.t0.addingTimeInterval(30)), .stopped(.host)])
     }
 
     @Test func aUserStopOfAnUnfiredDueClockAlarmCountsAsItsFire() async throws {

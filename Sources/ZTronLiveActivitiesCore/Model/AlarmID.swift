@@ -47,6 +47,7 @@ public struct AlarmID: Hashable, Sendable, Codable, ExpressibleByStringLiteral, 
     /// A new identifier nobody else holds: a UUID string.
     public static func unique() -> AlarmID { AlarmID(UUID().uuidString) }
 
+    /// The identifier text, `rawValue`.
     public var description: String { rawValue }
 
     /// The AlarmKit alarm id for this alarm (SPEC §4.1): the first 16 bytes of SHA-256 over `rawValue`, with the

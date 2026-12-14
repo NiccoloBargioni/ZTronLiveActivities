@@ -58,6 +58,28 @@ struct Harness {
     /// A second engine over the same container and fakes: a relaunch.
     func relaunched() -> Engine<FakeServices> { Engine(services: services, calendar: Fixtures.rome) }
 
+    /// Moves the clock to `date` with the fire loop parked at the top-up of its first fire (`pendingIdentifiers`): the
+    /// occurrences due by then are in its due list and not fired yet, as when they rang on the system unseen.
+    func parkTheLoop(at date: Date) async {
+        notifications.pendingGate.close(parking: 1)
+        time.advance(to: date)
+        await notifications.pendingGate.awaitParked()
+    }
+
+    /// A one-shot an hour ahead for `send(_:thenRemoving:)`; on rung A it holds no notification slot.
+    static func marker(_ id: AlarmID) -> Alarm { .countdown(id, .hours(1)).ringsUntilStopped() }
+
+    /// Sends `update` and returns once the engine has handled it. The engine handles clock updates one at a time, in
+    /// order, so `marker`, an alarm the test scheduled for this and removes from the clock right after, completes only
+    /// once `update` was handled: the wait ends on that terminal event whatever `update` did, so a regression in its
+    /// handling fails the test instead of hanging it, also while the fire loop is parked.
+    func send(_ update: ClockBackendUpdate, thenRemoving marker: AlarmID) async {
+        var events = await engine.events(of: marker).makeAsyncIterator()
+        clock.send(update)
+        clock.send(.removed(marker))
+        while let event = await events.next(), event != .completed {}
+    }
+
     func remove() {
         try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.appendingPathComponent("Library/Sounds").path)
         try? FileManager.default.removeItem(at: root)
@@ -115,6 +137,19 @@ func collect(_ events: inout AsyncStream<(id: AlarmID, event: AlarmEvent)>.Itera
         seen.append(pair)
     }
     Issue.record("the global stream ended before \(expected) of \(id)", sourceLocation: sourceLocation)
+    return seen
+}
+
+/// Reads global events until the first one of `id`, whatever it is; returns everything read before it.
+@discardableResult
+func collect(_ events: inout AsyncStream<(id: AlarmID, event: AlarmEvent)>.Iterator, untilEventOf id: AlarmID,
+             sourceLocation: SourceLocation = #_sourceLocation) async -> [(id: AlarmID, event: AlarmEvent)] {
+    var seen: [(id: AlarmID, event: AlarmEvent)] = []
+    while let pair = await events.next() {
+        if pair.id == id { return seen }
+        seen.append(pair)
+    }
+    Issue.record("the global stream ended before an event of \(id); saw \(seen)", sourceLocation: sourceLocation)
     return seen
 }
 

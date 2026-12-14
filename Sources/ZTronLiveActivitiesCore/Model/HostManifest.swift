@@ -15,6 +15,7 @@ public struct HostManifest: Hashable, Sendable {
     /// `ZTronLiveActivitiesAppGroup`.
     public let appGroup: String?
 
+    /// Stores each value as given; the app module reads them from `Bundle.main`, tests pass them directly.
     public init(supportsLiveActivities: Bool, hasAlarmKitUsageDescription: Bool, hasFocusUsageDescription: Bool,
                 hasAudioBackgroundMode: Bool, urlScheme: String?, appGroup: String?) {
         self.supportsLiveActivities = supportsLiveActivities

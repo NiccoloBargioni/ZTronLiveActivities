@@ -20,6 +20,14 @@ import json
 import os
 import sys
 
+# `--undocumented <folder> <module>` (SPEC §2.2, §14 "every public declaration has a DocC comment", P10): lists the
+# public declarations written in the module's sources that carry no doc comment, one per line, and exits 1 when there
+# is any. Members the compiler synthesizes (Codable's `init(from:)`, `init(rawValue:)`) have no source location and
+# are not declarations to document; the graphs are extracted with `-skip-inherited-docs`, so a protocol witness
+# needs its own comment.
+undocumented_mode = len(sys.argv) > 1 and sys.argv[1] == "--undocumented"
+if undocumented_mode:
+    sys.argv.pop(1)
 folder, module = sys.argv[1], sys.argv[2]
 MARKERS = {"Copyable", "Escapable", "SendableMetatype", "BitwiseCopyable"}
 KIND_RANK = {
@@ -38,6 +46,20 @@ for path in sorted(glob.glob(os.path.join(folder, "*.symbols.json"))):
             symbols[usr] = symbol
             order[usr] = len(order)
     relationships += graph["relationships"]
+
+if undocumented_mode:
+    missing = []
+    for usr, symbol in symbols.items():
+        location = symbol.get("location")
+        if not location:
+            continue
+        lines = symbol.get("docComment", {}).get("lines", [])
+        if not any(line.get("text", "").strip() for line in lines):
+            path = location["uri"].split("/Sources/", 1)[-1]
+            missing.append(f"{path}:{location['position']['line'] + 1}: {'.'.join(symbol['pathComponents'])}")
+    for entry in sorted(missing):
+        print(f"undocumented public declaration: {entry}")
+    sys.exit(1 if missing else 0)
 
 
 def name_of(usr, fallback):

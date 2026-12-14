@@ -7,12 +7,18 @@ import ZTronLiveActivitiesCore
 /// reaches the engine through `IntentMailbox`, because this module cannot depend on the app module (§3.1).
 @available(iOS 17.0, *)
 public struct StopAlarmIntent: LiveActivityIntent {
+    /// The name the system shows for the intent.
     public static let title: LocalizedStringResource = "Stop Alarm"
+    /// `false`: Shortcuts and Spotlight do not offer the intent; it runs only from the Live Activity's Stop button and
+    /// as AlarmKit's `stopIntent` (§8.5).
     public static let isDiscoverable = false
 
+    /// The `AlarmID.rawValue` of the alarm to stop.
     @Parameter(title: "Alarm")
     public var alarmID: String
 
+    /// The empty intent `AppIntent` requires, `alarmID` unset; the package's Stop button and AlarmKit `stopIntent`
+    /// carry the alarm's id (§8.5).
     public init() {}
 
     package init(alarmID: AlarmID) {

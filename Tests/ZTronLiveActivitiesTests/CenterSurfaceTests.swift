@@ -45,7 +45,9 @@ struct CenterSurfaceTests {
         try await withSystemHarness { h in
             let read = await h.center.authorization
             #expect(read.notifications == .authorized)
-            #expect(read == (await h.engine.authorization()))
+            #expect(read == (await h.engine.authorization(critical: false)))
+            let critical = await h.center.withCriticalAlerts().authorization
+            #expect(critical == (await h.engine.authorization()), "§6.3: the critical mode passes the system value through")
             let again = await h.services.notifications.requestAuthorization(critical: false)
             #expect(again.notifications == .authorized && again.timeSensitive == read.timeSensitive)
             #expect(again.alarms == .unavailable && again.liveActivities == .unavailable && again.focusStatus == .unavailable)

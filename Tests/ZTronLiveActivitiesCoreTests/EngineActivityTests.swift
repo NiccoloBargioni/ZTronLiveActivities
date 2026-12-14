@@ -150,6 +150,32 @@ import Testing
         }
     }
 
+    /// A late wake: the late fire of occurrence 1 reports occurrence 2 (beyond the chime's window) and its own
+    /// after-step shows occurrence 3, which then rings; its ring ends at once (dated from the occurrence) and shows
+    /// occurrence 4. One update per step: the report adds none, since the fire that made it ran the step.
+    @Test func aLateWakeOfAnActivityAlarmUpdatesItOncePerStep() async throws {
+        try await withHarness { h in
+            let p: AlarmID = "p"
+            var events = await h.engine.events(of: p).makeAsyncIterator()
+            let ticket = try await h.engine.schedule(.every(p, .seconds(30)).occurrences(4).liveActivity(),
+                                                     keepAlive: false, criticalAlerts: false)
+            h.time.advance(by: 100)
+            #expect(await h.time.armed() == Self.t0.addingTimeInterval(120), "asleep until occurrence 4")
+            await h.engine.cancel(p)
+            let fired = (1 ... 3).map { k in
+                AlarmEvent.fired(occurrence: k, at: Self.t0.addingTimeInterval(30 * Double(k)))
+            }
+            #expect(await collect(&events, until: .cancelled)
+                == [.scheduled(ticket.delivery), .liveActivity(.requested(id: "activity-1")), fired[0], fired[1],
+                    .liveActivity(.updated), fired[2], .liveActivity(.updated), .ringing(occurrence: 3),
+                    .liveActivity(.updated), .liveActivity(.ended)])
+            #expect(h.activities.updates.map(\.phase)
+                == [.waiting(next: Self.t0.addingTimeInterval(90), interval: .seconds(30), occurrence: 3, total: 4),
+                    .ringing(since: Self.t0.addingTimeInterval(90)),
+                    .waiting(next: Self.t0.addingTimeInterval(120), interval: .seconds(30), occurrence: 4, total: 4)])
+        }
+    }
+
     @Test func orphansEndAndDroppedActivitiesAreRequestedAgain() async throws {
         try await withHarness { h in
             let id: AlarmID = "la-dropped"

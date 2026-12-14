@@ -7,3 +7,7 @@ xcuserdata/
 *.xcresult
 /coverage
 /TestHost/App/Info.plist
+/Examples/DemoApp/App/Info.plist
+/Examples/DemoApp/App/ZTronDemo.entitlements
+/Examples/DemoApp/Widgets/Info.plist
+/Examples/DemoApp/Widgets/ZTronDemoWidgets.entitlements

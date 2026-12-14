@@ -14,10 +14,13 @@ public struct ZTronTimerActivity<Presentation: ActivityPresentation>: Widget {
         presentation = Presentation()
     }
 
+    /// Renders the package's activities with `presentation`; the documented entry point (§8.3, Appendix C-2).
     public init(_ presentation: Presentation) {
         self.presentation = presentation
     }
 
+    /// An `ActivityConfiguration` for `TimerActivityAttributes`: the presentation's lock screen, and its Dynamic Island
+    /// with `keylineTint` and `stopURL` as the widget URL (§8.4), each from the context's snapshot.
     public var body: some WidgetConfiguration {
         ActivityConfiguration(for: TimerActivityAttributes.self) { context in
             presentation.lockScreen(ActivitySnapshot(context))

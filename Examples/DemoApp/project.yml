@@ -1,0 +1,133 @@
+# SPEC §13.2 P10, Appendix D, R-25: the demo host, built with only the steps of the host integration checklist.
+#   xcodegen generate --spec Examples/DemoApp/project.yml      # writes the git-ignored ZTronDemo.xcodeproj
+#   xcodebuild test -project Examples/DemoApp/ZTronDemo.xcodeproj -scheme ZTronDemo \
+#     -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.2' -parallel-testing-enabled NO -jobs 3
+# Appendix D, step by step: 1 → App/DemoApp.swift (`activate()` in `App.init`, `.onOpenURL`) and App/HomeView.swift
+# (`requestAuthorization()` on a button); 2 → the app's `info` below; 3 → the app's `entitlements` below (Time
+# Sensitive and Communication Notifications, App Groups; no Critical Alerts); 4 → the ZTronDemoWidgets target
+# (deployment 16.2, Widgets/DemoWidgets.swift, the App Group key and entitlement); 5 → HostIntents.swift; 6 →
+# App/Resources/demo-chime.caf (a bundled caf ≤ 30 s, the A2 sound); 7 does not apply (no private rung).
+# Simulator builds sign ad hoc (no team), which is how the entitlements reach the simulator.
+name: ZTronDemo
+options:
+  bundleIdPrefix: com.ztron.liveactivities.demo
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+  xcodeVersion: "26.4"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: "YES"
+    GCC_TREAT_WARNINGS_AS_ERRORS: "YES"
+    CODE_SIGN_STYLE: Manual
+# xcodegen's iOS presets set the device family and the app's signing identity on each target, so those two settings
+# live in the targets: iPhone only, signed ad hoc.
+packages:
+  ZTronLiveActivities:
+    path: ../..
+targets:
+  ZTronDemo:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: HostIntents.swift
+    dependencies:
+      - package: ZTronLiveActivities
+        product: ZTronLiveActivitiesCore
+      - package: ZTronLiveActivities
+        product: ZTronLiveActivitiesActivity
+      - package: ZTronLiveActivities
+        product: ZTronLiveActivities
+      - target: ZTronDemoWidgets
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Alarms Demo
+        UILaunchScreen: {}
+        # Appendix D step 2.
+        NSSupportsLiveActivities: true
+        NSAlarmKitUsageDescription: Alarms Demo rings its timers and clock alarms through the system alarm on iOS 26.
+        NSFocusStatusUsageDescription: Alarms Demo tells you when a Focus would keep an alarm's banner quiet.
+        ZTronLiveActivitiesAppGroup: group.com.ztron.liveactivities.demo
+        ZTronLiveActivitiesURLScheme: ztrondemo
+        CFBundleURLTypes:
+          - CFBundleURLName: com.ztron.liveactivities.demo
+            CFBundleURLSchemes: [ztrondemo]
+        # Only because the interval trainer uses `keepingAliveInBackground()` (SPEC §6.4; README: App Review risk).
+        UIBackgroundModes: [audio]
+    entitlements:
+      # Appendix D step 3.
+      path: App/ZTronDemo.entitlements
+      properties:
+        com.apple.developer.usernotifications.time-sensitive: true
+        com.apple.developer.usernotifications.communication: true
+        com.apple.security.application-groups: [group.com.ztron.liveactivities.demo]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ztron.liveactivities.demo
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_IDENTITY: "-"
+  ZTronDemoWidgets:
+    # Appendix D step 4.
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.2"
+    sources:
+      - path: Widgets
+    dependencies:
+      - package: ZTronLiveActivities
+        product: ZTronLiveActivitiesActivity
+      - package: ZTronLiveActivities
+        product: ZTronLiveActivitiesWidget
+      - sdk: SwiftUI.framework
+      - sdk: WidgetKit.framework
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Alarms Demo
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        ZTronLiveActivitiesAppGroup: group.com.ztron.liveactivities.demo
+    entitlements:
+      path: Widgets/ZTronDemoWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.ztron.liveactivities.demo]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ztron.liveactivities.demo.widgets
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_IDENTITY: "-"
+  ZTronDemoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: ZTronDemo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ztron.liveactivities.demo.uitests
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_IDENTITY: "-"
+        # A signed bundle needs an Info.plist; the test runner's is the default one.
+        GENERATE_INFOPLIST_FILE: "YES"
+        # No intents in a UI test bundle: keeps Xcode's AppIntents metadata processor quiet (zero warnings).
+        LM_SKIP_METADATA_EXTRACTION: "YES"
+schemes:
+  ZTronDemo:
+    build:
+      targets:
+        ZTronDemo: all
+        ZTronDemoUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - name: ZTronDemoUITests
+          parallelizable: false
+          randomExecutionOrder: false

@@ -20,8 +20,9 @@ final class FakeActivities: ActivityPresenting, @unchecked Sendable {
 
     let state = Locked(State())
     let log: CallLog
-    /// Closed by a test to park `request` / `end` mid-call.
+    /// Closed by a test to park `request` / `update` / `end` mid-call.
     let requestGate = Gate()
+    let updateGate = Gate()
     let endGate = Gate()
 
     init(log: CallLog) { self.log = log }
@@ -46,6 +47,7 @@ final class FakeActivities: ActivityPresenting, @unchecked Sendable {
 
     func update(_ activityID: String, phase: ActivityPhaseSnapshot, staleDate: Date?) async {
         log.record("activities.update(\(activityID))")
+        await updateGate.pass()
         state.modify { $0.updates.append(Update(id: activityID, phase: phase, staleDate: staleDate)) }
     }
 

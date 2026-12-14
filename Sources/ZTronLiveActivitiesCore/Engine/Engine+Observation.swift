@@ -78,17 +78,21 @@ extension Engine {
         await withBackgroundTime("ztron.stop") { await stop(id, by: .user) }
     }
 
-    /// `.alerting`: the system alarm rings, which is the fire of its due occurrence; `.removed`: the user stopped or
-    /// deleted it (§4.6 step 4); `.scheduled` carries no news.
+    /// `.alerting`: the system alarm rings, which is the fire of its due occurrence unless that one already fired (the
+    /// in-process fire or a stop came first; `Reconciler.alertedOccurrence`, I-6): `.fired`, `.ringing`, and the engine
+    /// remembers the ring, which the next stop ends with `.stopped` (rung E does not ring it); `.removed`: the user
+    /// stopped or deleted it (§4.6 step 4); `.scheduled` carries no news.
     func handle(_ update: ClockBackendUpdate) async {
         switch update {
         case .scheduled:
             return
         case .alerting(let id):
-            guard let position = index(of: id), let occurrence = registry.alarms[position].nextOccurrence else { return }
-            registry.alarms[position] = registry.alarms[position].marking(fired: occurrence.index)
-            emit(.fired(occurrence: occurrence.index, at: occurrence.date), for: id)
+            guard let position = index(of: id),
+                  let occurrence = Reconciler.alertedOccurrence(of: registry.alarms[position], at: services.time.now)
+            else { return }
+            markFired(occurrence, at: position)
             emit(.ringing(occurrence: occurrence.index), for: id)
+            alerted[id] = occurrence
             commit()
         case .removed(let id):
             guard let position = index(of: id) else { return }
@@ -97,19 +101,18 @@ extension Engine {
         }
     }
 
-    /// The system no longer holds the alarm: the user stopped it (a due occurrence counts as fired, I-6; a fired one
-    /// was stopped) or deleted it before it rang (`.completed` alone).
+    /// The system no longer holds the alarm: the user stopped it or deleted it. As at a stop, every unfired occurrence
+    /// the registry holds dated at or before now counts as fired (I-6), and `.stopped(.user)` ends what was ringing:
+    /// those occurrences, rung E's ring, the occurrence an in-process fire is about to ring or the system's ring an
+    /// `.alerting` reported. Then `.completed`, unless the alarm was scheduled again under its id while the ringer
+    /// stopped (that replacement is another alarm, R-24, and stays). An alarm removed with nothing ringing (deleted
+    /// before it rang, or after a stop already ended its ring) gets `.completed` alone: never a second `.stopped` for
+    /// one ring.
     func userRemovedFromClock(at position: Int) async {
-        var alarm = registry.alarms[position]
-        let now = services.time.now
-        if let due = alarm.occurrences.first(where: { !$0.fired && $0.date <= now }) {
-            alarm = alarm.marking(fired: due.index)
-            registry.alarms[position] = alarm
-            emit(.fired(occurrence: due.index, at: due.date), for: alarm.id)
-        }
-        if ring?.id == alarm.id { await endRing(source: nil) }
-        guard let current = index(of: alarm.id) else { return }
-        if alarm.occurrences.contains(where: \.fired) { emit(.stopped(.user), for: alarm.id) }
+        let alarm = registry.alarms[position]
+        let counted = countPastAsFired(at: position, now: services.time.now)
+        await endStoppedRing(of: alarm.id, source: .user, counted: counted)
+        guard let current = index(of: alarm) else { return }
         await remove(at: current, event: .completed, finished: nil, dismissAfter: nil, clearing: true)
     }
 }

@@ -61,10 +61,61 @@ package enum Scheduler {
         return Ring(id: alarm.id, occurrence: occurrence.index, fireDate: occurrence.date, deadline: deadline, source: source)
     }
 
+    /// The occurrences fired since the fire loop read its current due list (I-6), each named by its alarm's id and
+    /// generation (`scheduledAt`: a replacement or a re-schedule under the same id is another generation), its number
+    /// and its date. Every path that fires an occurrence records it, so the loop can tell that an entry of a due list
+    /// it read before it suspended was fired meanwhile, even after a refresh dropped it from the registry. The log is
+    /// the list's own: the loop starts a new one right before it reads each list (`Engine.handleWake`). Every entry was
+    /// unfired when the list was read and the registry never makes a fired occurrence unfired again, so a fire before
+    /// that cannot concern an entry, and nothing is dropped while the list is worked through, however long the process
+    /// was suspended meanwhile (no wall-clock pruning); between two wakes it holds what other paths fired.
+    package struct FiredLog: Sendable {
+        private struct Key: Hashable, Sendable {
+            let id: AlarmID
+            let generation: Date
+            let index: Int
+            let date: Date
+
+            init(_ occurrence: Occurrence, of alarm: ScheduledAlarm) {
+                id = alarm.id
+                generation = alarm.scheduledAt
+                index = occurrence.index
+                date = occurrence.date
+            }
+        }
+
+        private var recorded: Set<Key> = []
+
+        package init() {}
+
+        /// Whether `occurrence` of this generation of `alarm` was recorded.
+        package func contains(_ occurrence: Occurrence, of alarm: ScheduledAlarm) -> Bool {
+            recorded.contains(Key(occurrence, of: alarm))
+        }
+
+        /// Records that `occurrence` of `alarm` fired.
+        package mutating func record(_ occurrence: Occurrence, of alarm: ScheduledAlarm) {
+            recorded.insert(Key(occurrence, of: alarm))
+        }
+    }
+
+    /// Whether the loop still fires `occurrence`, an entry of a due list read (with `snapshot`, its alarm as it was
+    /// then) before the loop suspended, given `alarm`, the registry's alarm of that id now, and the list's fired log.
+    /// The entry must belong to the alarm's current generation (a replacement or a re-schedule under the same id
+    /// meanwhile is another alarm, R-24), no path may have fired it meanwhile (`log`: a stop, the clock's alert, a
+    /// discovery or a refresh of a clock alarm, even if a refresh dropped it since), and, when the registry still holds
+    /// it, it must be unfired. An occurrence a refresh dropped unfired (late beyond its window) still fires once (I-6),
+    /// late: the fire judges lateness at the current time (`Engine.fire`), so it gets `.fired` only (§6.1).
+    package static func stillDue(_ occurrence: Occurrence, of snapshot: ScheduledAlarm, in alarm: ScheduledAlarm,
+                                 log: FiredLog) -> Bool {
+        guard alarm.scheduledAt == snapshot.scheduledAt, !log.contains(occurrence, of: alarm) else { return false }
+        return alarm.occurrences.first { $0.isSame(as: occurrence) }?.fired != true
+    }
+
     /// The unfired occurrences at or before `now`, soonest first (ties by alarm id), each with its alarm.
     package static func due(_ alarms: [ScheduledAlarm], at now: Date) -> [(alarm: ScheduledAlarm, occurrence: Occurrence)] {
         alarms.flatMap { alarm in
-            alarm.occurrences.filter { !$0.fired && $0.date <= now }.map { (alarm: alarm, occurrence: $0) }
+            alarm.unfiredOccurrences(through: now).map { (alarm: alarm, occurrence: $0) }
         }.sorted { ($0.occurrence.date, $0.alarm.id.rawValue) < ($1.occurrence.date, $1.alarm.id.rawValue) }
     }
 

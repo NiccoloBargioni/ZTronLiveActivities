@@ -155,7 +155,8 @@ struct SystemAlarmKitTests {
 
     /// `alarmUpdates`: a short countdown reaches `.alerting` on the system side; the engine fires once (I-6) through
     /// whichever arrives first, the in-process fire loop (then rung E rings) or the `.alerting` update (no ringer,
-    /// §7.2); a host `stop` cancels the system alarm, with `.stopped(.host)` only when rung E was ringing.
+    /// §7.2); a host `stop` cancels the system alarm and ends the ring with `.stopped(.host)` in both orders: rung E's
+    /// ring, or the system's ring the `.alerting` reported, which the engine remembers until a stop ends it.
     @available(iOS 26.0, *)
     @Test func shortCountdownAlertsAndHostStopDismissesIt() async throws {
         AlarmKitSystem.removeAll()
@@ -173,7 +174,7 @@ struct SystemAlarmKitTests {
             let rangInProcess = await h.services.ringer.isRinging
             await h.engine.stop(id)
             let rest = await collect(&events, until: .completed)
-            #expect(rest == (rangInProcess ? [.stopped(.host)] : []), "rang in process: \(rangInProcess), events: \(rest)")
+            #expect(rest == [.stopped(.host)], "rang in process: \(rangInProcess), events: \(rest)")
             #expect(await events.next() == nil)
             #expect(await settle { AlarmKitSystem.alarm(id) == nil })
             #expect(await h.services.ringer.isRinging == false)

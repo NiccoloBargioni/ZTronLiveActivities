@@ -2,13 +2,16 @@ import Foundation
 
 /// Launch and foreground reconciliation (SPEC §4.6 steps 1 … 6, D-5), idempotent (T-ENG-6).
 extension Engine {
-    /// Runs the steps: delivered discovery first so a `.fired` precedes the `.completed` of step (1); then refresh,
-    /// completion, degradation of revoked rungs, re-materialisation against the system's pending requests, the clock
-    /// comparison, Live Activities, sound GC, the audibility probe.
+    /// Runs the steps: delivered discovery first, then clock discovery for one-shots (an A or B one-shot missed beyond
+    /// its lateness window rang on the system clock), so their `.fired` precede the `.completed` of step (1); then the
+    /// refresh (which reports a recurring clock alarm's missed occurrences before it drops them), completion,
+    /// degradation of revoked rungs, re-materialisation against the system's pending requests, the clock comparison,
+    /// Live Activities, sound GC, the audibility probe.
     func runReconciliation() async {
         let now = services.time.now
         await discoverDelivered(at: now)
-        refreshAll(at: now)
+        discoverClockFires(at: now)
+        refreshAll(at: now, everyRung: false)
         await completeFinished(at: now)
         await degradeRevoked(at: now)
         await rematerialize(at: now, pending: Set(await services.notifications.pendingIdentifiers()), recovering: true)
@@ -27,30 +30,50 @@ extension Engine {
             guard let parsed = Reconciler.parse(identifier), let position = index(of: parsed.id),
                   let occurrence = Reconciler.firedOccurrence(for: parsed, at: date, in: registry.alarms[position], calendar: calendar)
             else { continue }
-            let alarm = registry.alarms[position]
-            registry.alarms[position] = alarm.marking(fired: occurrence.index)
-            emit(.fired(occurrence: occurrence.index, at: date), for: alarm.id)
+            markFired(occurrence, at: position, reported: date)
             let siblings = Reconciler.siblings(of: occurrence)
             if !siblings.isEmpty { services.notifications.remove(identifiers: siblings) }
         }
     }
 
-    /// Step (1): alarms with nothing left ahead complete, unless they are ringing right now. Alarms are addressed by id
-    /// because every removal suspends.
+    /// Step (2) for one-shots on the clock rungs, which leave no delivered record: a one-shot's occurrence missed
+    /// beyond its lateness window rang on the system clock while the app was away, so it is the fire of that
+    /// occurrence, once (I-6), reported at its own date; step (1) then completes the alarm (`.fired`, `.completed`, no
+    /// `.stopped`). The refresh keeps a one-shot's occurrence, so this is the step that reports it; a periodic or
+    /// weekly clock alarm's missed occurrences are reported by the refresh that drops them (`refreshAll`, at every
+    /// top-up as well). Inside the window the fire loop, the clock's alert or a stop reports the fire. A weekly clock
+    /// alarm the user deleted after such a fire gets `.completed` from step (4), with no `.stopped(.user)`: nothing the
+    /// engine reported was ringing; neither gets a second `.fired`.
+    private func discoverClockFires(at now: Date) {
+        for position in registry.alarms.indices
+        where !registry.alarms[position].isRecurring && Ladder.usesClock(registry.alarms[position].delivery.rung) {
+            for occurrence in registry.alarms[position].missedOccurrences(at: now) {
+                markFired(occurrence, at: position)
+            }
+        }
+    }
+
+    /// Step (1): alarms with nothing left ahead complete, unless they are ringing right now or about to: rung E's ring,
+    /// an in-process fire in flight that marked its occurrence fired and is about to ring it on rung E (`firing`: the
+    /// fire completes the alarm itself once its ring ends, or at once when it rings nothing), or the system's ring an
+    /// `.alerting` reported (`alerted`). A stop or the alarm's removal from the clock (step (4) included) ends any of
+    /// them with `.stopped` before its `.completed`. Alarms are addressed by id because every removal suspends.
     private func completeFinished(at now: Date) async {
         for id in registry.alarms.map(\.id) {
             guard let position = index(of: id) else { continue }
             let alarm = registry.alarms[position]
-            guard Reconciler.isComplete(alarm, at: now), ring?.id != id else { continue }
+            guard Reconciler.isComplete(alarm, at: now), ring?.id != id, firing[id] == nil, alerted[id] == nil
+            else { continue }
             let finished = Reconciler.finishDate(of: alarm, now: now)
             await remove(at: position, event: .completed, finished: .finished(at: finished),
                          dismissAfter: finished.addingTimeInterval(Self.dismissalGrace.seconds), clearing: false)
         }
     }
 
-    /// D-5: an alarm whose rung is no longer eligible moves to the best rung that is, with `.degraded`. The target is
-    /// never a clock rung (A and B exclude each other by platform), so only requests need materialising, which the
-    /// re-materialisation that follows does.
+    /// D-5: an alarm whose rung is no longer eligible moves to the best eligible rung that needs no system alarm (C, D
+    /// or E), with `.degraded`. The target is never a clock rung, even one that became eligible meanwhile:
+    /// reconciliation schedules no system alarm, so the alarm would hold A or B with nothing behind it and step (4)
+    /// would complete it. Only requests need materialising, which the re-materialisation that follows does.
     private func degradeRevoked(at now: Date) async {
         let authorization = await authorization()
         let clockRung = await services.clock.rung
@@ -59,7 +82,8 @@ extension Engine {
             let rungs = Ladder.eligibleRungs(for: alarm.alarm, authorization: authorization, clockRung: clockRung,
                                              criticalAlerts: alarm.criticalAlerts)
             guard !rungs.contains(alarm.delivery.rung) else { continue }
-            let target = rungs[0]
+            let target = Ladder.eligibleRungs(for: alarm.alarm, authorization: authorization, clockRung: nil,
+                                              criticalAlerts: alarm.criticalAlerts)[0]
             if Ladder.usesClock(alarm.delivery.rung) { try? services.clock.cancel(alarm.id) }
             let identifiers = alarm.requestIdentifiers
             if !identifiers.isEmpty { services.notifications.remove(identifiers: identifiers) }

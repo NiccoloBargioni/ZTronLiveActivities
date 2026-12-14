@@ -49,6 +49,7 @@ public struct AlarmCenter: Sendable {
     }
 
     /// §4.6 reconciliation on demand, for hosts without the SwiftUI modifiers.
+    /// Returns at once; the engine then treats the app as foreground (D-9) and probes audibility (§7.5).
     public func reconcile() {
         let engine = engine
         Task(priority: .userInitiated) { await engine.reconcile() }
@@ -56,35 +57,55 @@ public struct AlarmCenter: Sendable {
 
     // MARK: Scheduling
 
+    /// Schedules `alarm` on the highest eligible rung (D-1 … D-5) with this center's mode flags; never prompts (D-4).
+    /// An id already scheduled is replaced: `.cancelled`, then `.scheduled` (§4.1). Throws `.notActivated` before
+    /// `activate()`, `.pastDate`, `.soundUnreadable`, `.budgetExhausted` or `.backend`, each also emitted as `.failed`.
     public func schedule(_ alarm: Alarm) async throws -> AlarmTicket {
         try await engine.schedule(alarm, keepAlive: keepAlive, criticalAlerts: criticalAlerts)
     }
 
+    /// Silences a ring and removes the alarm with every future occurrence (§6.1): it emits `.cancelled` and its
+    /// `events(of:)` streams finish.
     /// Returns at once; the system calls are issued within 50 ms (T-PRF-1). Idempotent.
     public func cancel(_ id: AlarmID) {
         let engine = engine
         Task(priority: .userInitiated) { await engine.cancel(id) }
     }
 
+    /// Cancels every scheduled alarm like `cancel(_:)`: each emits `.cancelled` and its `events(of:)` streams finish.
+    /// Returns at once; idempotent, never throws (§6.2).
     public func cancelAll() {
         let engine = engine
         Task(priority: .userInitiated) { await engine.cancelAll() }
     }
 
     /// Silences the current ring and keeps future occurrences; a one-shot completes.
+    /// Every occurrence the engine still holds that is dated up to now and has not fired yet counts as fired first,
+    /// `.fired` at its date (I-6). One `.stopped(.host)` then ends what was ringing: rung E's ring, including one still
+    /// starting for an occurrence already reported `.fired` (it is silenced and never reported `.ringing`), the
+    /// system alarm's ring that an `.alerting` reported, or the occurrences this stop counted. Otherwise no
+    /// `.stopped` is emitted: with nothing ringing, or when another path already reported the ring as `.fired` (a late
+    /// fire, or a refresh that reported a missed occurrence) while the system still rang it. An occurrence a
+    /// refresh already dropped unfired is not counted and may be reported as `.fired` after the `.stopped`. An alarm
+    /// scheduled again under the id while the ring is being silenced is a new alarm, which the stop leaves alone.
+    /// Returns at once (§6.1); idempotent, never throws (§6.2).
     public func stop(_ id: AlarmID) {
         let engine = engine
         Task(priority: .userInitiated) { await engine.stop(id) }
     }
 
+    /// The registry's ticket for `id`; `nil` when it is not scheduled or `activate()` has not loaded the registry yet.
     public func ticket(_ id: AlarmID) async -> AlarmTicket? { await engine.ticket(id) }
 
+    /// The tickets of every scheduled alarm, from the registry; empty until `activate()` has loaded it.
     public var tickets: [AlarmTicket] {
         get async { await engine.tickets }
     }
 
     // MARK: Observation
 
+    /// The events of `id` from the moment the subscription reaches the engine (no replay); the id need not be scheduled
+    /// yet. Finishes after `.cancelled` or `.completed`, but not after the `.cancelled` of a replacement (§4.1, §6.1).
     public func events(of id: AlarmID) -> AsyncStream<AlarmEvent> {
         let engine = engine
         return AsyncStream { continuation in
@@ -96,6 +117,8 @@ public struct AlarmCenter: Sendable {
         }
     }
 
+    /// Every alarm's events with its id, from the moment the subscription reaches the engine (no replay); it outlives
+    /// every alarm's life. Registry failures arrive as `.failed` under the id `ztron.registry` (Appendix C-10).
     public var events: AsyncStream<(id: AlarmID, event: AlarmEvent)> {
         let engine = engine
         return AsyncStream { continuation in
@@ -107,6 +130,8 @@ public struct AlarmCenter: Sendable {
         }
     }
 
+    /// The probed Silent Mode and Focus state (§7.5), from the moment the subscription reaches the engine (no replay):
+    /// a reconciliation emits it when the value changed; a successful `schedule` and `probeAudibility()` always do.
     public var audibility: AsyncStream<Audibility> {
         let engine = engine
         return AsyncStream { continuation in
@@ -118,17 +143,22 @@ public struct AlarmCenter: Sendable {
         }
     }
 
+    /// Probes Silent Mode and Focus now, emits the value on `audibility` even when unchanged, and returns it (§7.5).
+    /// Silent Mode is `.unknown` on the simulator and while rung E holds the audio session (Appendix C-23).
     public func probeAudibility() async -> Audibility { await engine.probeAudibility() }
 
     // MARK: Permissions and host plumbing
 
     /// The only call that prompts (§6.3).
+    /// In order: notifications (with `.criticalAlert` in `withCriticalAlerts()` mode), AlarmKit on 26+ when the host
+    /// declares `NSAlarmKitUsageDescription`, Focus when it declares `NSFocusStatusUsageDescription`.
     public func requestAuthorization() async -> Authorization {
         await engine.requestAuthorization(critical: criticalAlerts)
     }
 
+    /// The current permissions, composed as `requestAuthorization()` composes them but read without prompting (§6.3).
     public var authorization: Authorization {
-        get async { await engine.authorization() }
+        get async { await engine.authorization(critical: criticalAlerts) }
     }
 
     /// Writes `Artwork/<name>.png` to the App Group (`ZTronLiveActivitiesAppGroup`), longest side capped at 512 px,

@@ -19,7 +19,8 @@ import Testing
             await h.ringer.ringGate.awaitParked()
             await h.engine.cancel(id)
             h.ringer.ringGate.open()
-            #expect(await settle { h.ringer.stops == 1 })
+            #expect(await h.time.armed() == .distantFuture, "the fire is over and the loop asleep")
+            #expect(h.ringer.stops == 1)
             await collect(&events, until: .fired(occurrence: 1, at: Self.t0.addingTimeInterval(60)))
             #expect(await next(&events) == .cancelled)
             #expect(await events.next() == nil)
@@ -28,25 +29,32 @@ import Testing
         }
     }
 
+    /// The ring's end goes out before the ringer is awaited: a cancel while the ringer stops comes after the one
+    /// `.stopped`, and nothing follows its `.cancelled`.
     @Test func cancelWhileTheRingerStopsLeavesNothingToFinish() async throws {
         try await withHarness { h in
             let id: AlarmID = "stopping"
             var events = await h.engine.events(of: id).makeAsyncIterator()
             var global = await h.engine.events().makeAsyncIterator()
-            _ = try await h.engine.schedule(.countdown(id, .minutes(1)).ringsUntilStopped(timeout: .seconds(10)), keepAlive: false, criticalAlerts: false)
+            let alarm = Alarm.countdown(id, .minutes(1)).ringsUntilStopped(timeout: .seconds(10))
+            let ticket = try await h.engine.schedule(alarm, keepAlive: false, criticalAlerts: false)
             h.time.advance(by: 60)
             await collect(&events, until: .ringing(occurrence: 1))
             h.ringer.stopGate.close()
             h.time.advance(by: 10)
             await h.ringer.stopGate.awaitParked()
             await h.engine.cancel(id)
+            #expect(await next(&events) == .stopped(.timeout))
             #expect(await next(&events) == .cancelled)
             #expect(await events.next() == nil)
             h.ringer.stopGate.open()
-            #expect(await settle { h.ringer.stops == 1 })
+            #expect(await h.time.armed() == .distantFuture, "the wake is over and the loop asleep")
+            #expect(h.ringer.stops == 1)
             _ = try await h.engine.schedule(.countdown("marker", .minutes(1)), keepAlive: false, criticalAlerts: false)
             let trailing = await collect(&global, until: .scheduled(Ladder.delivery(rung: .notification, authorization: .notificationsOnly, asset: .system, burstCount: 1, materialized: 1)), of: "marker")
-            #expect(!trailing.contains { $0.id == id && $0.event == .stopped(.timeout) })
+            #expect(trailing.filter { $0.id == id }.map(\.event)
+                == [.scheduled(ticket.delivery), .fired(occurrence: 1, at: Self.t0.addingTimeInterval(60)),
+                    .ringing(occurrence: 1), .stopped(.timeout), .cancelled])
             #expect(await h.engine.tickets.map(\.id) == ["marker"])
         }
         try await withHarness { h in
@@ -59,6 +67,7 @@ import Testing
             let stopping = Task { await h.engine.stop(id) }
             await h.ringer.stopGate.awaitParked()
             await h.engine.cancel(id)
+            #expect(await next(&events) == .stopped(.host), "the stop's, before it waited for the ringer")
             #expect(await next(&events) == .cancelled)
             h.ringer.stopGate.open()
             await stopping.value
@@ -78,6 +87,7 @@ import Testing
             let stopping = Task { await h.engine.stop(id) }
             await h.ringer.stopGate.awaitParked()
             await h.engine.cancel(id)
+            #expect(await next(&events) == .stopped(.host), "the stop's, before it waited for the ringer")
             #expect(await next(&events) == .cancelled)
             h.ringer.stopGate.open()
             await stopping.value
@@ -94,6 +104,7 @@ import Testing
             let cancelling = Task { await h.engine.cancel(id) }
             await h.ringer.stopGate.awaitParked()
             await h.engine.cancel(id)
+            #expect(await next(&events) == .stopped(.host), "the first cancel's, before it waited for the ringer")
             #expect(await next(&events) == .cancelled)
             h.ringer.stopGate.open()
             await cancelling.value
@@ -165,7 +176,8 @@ import Testing
             #expect(await next(&events) == .scheduled(Ladder.delivery(rung: .notification, authorization: .notificationsOnly, asset: .system, burstCount: 1, materialized: 1)))
             #expect(await next(&events) == .cancelled)
             h.notifications.pendingGate.open()
-            #expect(await settle { h.ringer.rings.count == 1 })
+            #expect(await h.time.armed() == Self.t0.addingTimeInterval(62), "asleep until the chime's sound ends")
+            #expect(h.ringer.rings.count == 1)
             #expect(await h.engine.tickets.map(\.id) == [first])
         }
     }
@@ -188,6 +200,7 @@ import Testing
             await h.engine.cancel(b)
             h.ringer.stopGate.open()
             await reconciling.value
+            #expect(await next(&events) == .stopped(.user), "step (4)'s, before it waited for the ringer")
             #expect(await next(&events) == .cancelled)
             #expect(await events.next() == nil)
             #expect(await h.engine.tickets.isEmpty && h.ringer.stops == 1)
@@ -218,10 +231,10 @@ import Testing
     @Test func guardsNoInterleavingReaches() async throws {
         try await withHarness { h in
             let alarm = Build.scheduled(.countdown("ghost", .minutes(1)))
-            await h.engine.fire(alarm, occurrence: alarm.occurrences[0], now: Self.t0)
-            await h.engine.afterRing(id: "ghost", fireDate: Self.t0, now: Self.t0)
+            await h.engine.fire(alarm, occurrence: alarm.occurrences[0])
+            await h.engine.afterRing(id: "ghost", fireDate: Self.t0)
             await h.engine.endRing(source: .timeout)
-            await h.engine.showNextOccurrence(of: alarm.marking(fired: 1))
+            await h.engine.showNextOccurrence(of: alarm.marking(fired: alarm.occurrences[0]))
             await h.engine.requestActivity(of: "ghost", announcing: true)
             #expect(h.log.matching("ringer").isEmpty && h.log.matching("activities.update").isEmpty)
             #expect(await h.engine.tickets.isEmpty)

@@ -40,17 +40,28 @@ package enum Reconciler {
         return alarm.occurrences.first { $0.index == index && !$0.fired && $0.date <= latest }
     }
 
+    /// A clock alarm's alert (`ClockBackendUpdate.alerting`) is the fire of its latest occurrence dated at or before
+    /// `now` plus `deliverySlack` (occurrences are kept soonest first). `nil` when that occurrence already fired (the
+    /// in-process fire, Appendix C-18(d), or a stop came first) or none is due yet, so one ring never fires a second
+    /// occurrence, such as next week's (I-6).
+    package static func alertedOccurrence(of alarm: ScheduledAlarm, at now: Date) -> Occurrence? {
+        let latest = now.addingTimeInterval(deliverySlack.seconds)
+        let due = alarm.occurrences.last { $0.date <= latest }
+        return due?.fired == false ? due : nil
+    }
+
     /// The burst siblings `k > 0` of an occurrence (§4.6 step 2).
     package static func siblings(of occurrence: Occurrence) -> [String] {
         occurrence.requestIdentifiers.filter { parse($0).map { $0.burst > 0 } ?? false }
     }
 
-    /// Step (1): a one-shot is complete once its occurrence fired or was missed beyond the lateness window; a recurring
-    /// alarm once no unfired occurrence is left (its tombstone does not count).
+    /// Step (1): a one-shot is complete once its occurrence fired or was missed beyond the lateness window
+    /// (`ScheduledAlarm.missedOccurrences`); a recurring alarm once no unfired occurrence is left (its tombstone does
+    /// not count).
     package static func isComplete(_ alarm: ScheduledAlarm, at now: Date) -> Bool {
         if alarm.isRecurring { return alarm.nextOccurrence == nil }
         return alarm.occurrences.allSatisfy {
-            $0.fired || now.timeIntervalSince($0.date) > Scheduler.latenessLimit(for: alarm.ringing).seconds
+            $0.fired || !Scheduler.isOnTime(fire: $0.date, now: now, ringing: alarm.ringing)
         }
     }
 

@@ -94,24 +94,27 @@ package enum Materializer {
 
     /// Refreshes the occurrence list at a top-up or reconciliation. One-shots keep their single occurrence. Periodic and
     /// weekly alarms keep the latest fired occurrence as a tombstone (holding only its standing identifiers), so a
-    /// delivered notification discovered again is not a second fire (I-6); keep unfired occurrences that are due but
-    /// still inside the lateness window (the scheduler will fire them); drop the rest of the past; and recompute the
-    /// future from `Occurrences.next`, carrying identifiers over by occurrence number (weekly triggers and look-ahead
-    /// requests keep their slots).
+    /// delivered notification discovered again is not a second fire (I-6); keep the due occurrences, unfired and still
+    /// inside the lateness window (the scheduler will fire them); drop the rest of the past (the missed occurrences
+    /// among it); and recompute the future from `Occurrences.next`, carrying identifiers over by occurrence number
+    /// (weekly triggers and look-ahead requests keep their slots). A refresh never makes a fired occurrence unfired
+    /// again, which the fire loop's fired log, started anew at every wake, relies on (I-6): the future starts after the
+    /// tombstone when that one lies ahead of `now` (an alert or a delivery up to `Reconciler.deliverySlack` early fired
+    /// it, or another path did while a reconciliation that had read `now` earlier was suspended). Soonest first (I-4).
     package static func refreshed(_ alarm: ScheduledAlarm, after now: Date, calendar: Calendar) -> [Occurrence] {
         guard alarm.isRecurring else { return alarm.occurrences }
-        let limit = Scheduler.latenessLimit(for: alarm.ringing).seconds
-        let tombstone = alarm.occurrences.filter { $0.fired && $0.date <= now }.suffix(1).map {
+        let tombstone = alarm.occurrences.filter(\.fired).suffix(1).map {
             Occurrence(date: $0.date, index: $0.index, requestIdentifiers: $0.requestIdentifiers.filter { isStanding($0, of: alarm) }, fired: true)
         }
-        let due = alarm.occurrences.filter { !$0.fired && $0.date <= now && now.timeIntervalSince($0.date) <= limit }
-        let future = Occurrences.next(after: now, for: alarm.schedule, scheduledAt: alarm.scheduledAt, calendar: calendar,
-                                      limit: lookAhead(for: alarm.schedule)).map { date in
+        let due = alarm.dueOccurrences(at: now)
+        let start = max(now, tombstone.first?.date ?? now)
+        let future = Occurrences.next(after: start, for: alarm.schedule, scheduledAt: alarm.scheduledAt,
+                                      calendar: calendar, limit: lookAhead(for: alarm.schedule)).map { date in
             let index = index(of: date, in: alarm.schedule, scheduledAt: alarm.scheduledAt, calendar: calendar)
             let carried = alarm.occurrences.first { $0.index == index }?.requestIdentifiers ?? []
             return Occurrence(date: date, index: index, requestIdentifiers: carried, fired: false)
         }
-        return tombstone + due + future
+        return (tombstone + due + future).sorted { $0.date < $1.date }
     }
 
     /// What the alarm asks the slot budget for (D-7); `nil` on rungs A, B and E, which hold no notification slots.
@@ -195,6 +198,28 @@ extension ScheduledAlarm {
     /// The soonest unfired occurrence.
     package var nextOccurrence: Occurrence? { occurrences.first { !$0.fired } }
 
+    /// The unfired occurrences dated at or before `now`, due or missed: the fire loop fires them (late beyond the
+    /// lateness window), a stop or a removal from the clock counts them as fired (I-6).
+    package func unfiredOccurrences(through now: Date) -> [Occurrence] {
+        occurrences.filter { !$0.fired && $0.date <= now }
+    }
+
+    /// The due occurrences: unfired, at or before `now` and still inside the lateness window (`Scheduler.isOnTime`).
+    /// The fire loop rings them and a refresh keeps them.
+    package func dueOccurrences(at now: Date) -> [Occurrence] {
+        occurrences.filter {
+            !$0.fired && $0.date <= now && Scheduler.isOnTime(fire: $0.date, now: now, ringing: ringing)
+        }
+    }
+
+    /// The missed occurrences: unfired and beyond the lateness window at `now`. A refresh drops them and a one-shot
+    /// counts as complete with them; on a clock rung the system clock rang them, so the engine reports them fired
+    /// (a recurring alarm's at the refresh that drops them, a one-shot's at reconciliation); the fire loop's refreshes,
+    /// and a stop's or a cancel's once the loop runs, report a recurring alarm's on every rung (`Engine.refreshAll`).
+    package func missedOccurrences(at now: Date) -> [Occurrence] {
+        occurrences.filter { !$0.fired && !Scheduler.isOnTime(fire: $0.date, now: now, ringing: ringing) }
+    }
+
     /// Every request identifier the alarm holds.
     package var requestIdentifiers: [String] { occurrences.flatMap(\.requestIdentifiers) }
 
@@ -213,10 +238,27 @@ extension ScheduledAlarm {
                        liveActivityID: liveActivityID, alarmKitID: alarmKitID, keepAlive: keepAlive, criticalAlerts: criticalAlerts)
     }
 
-    /// The copy with occurrence `index` flagged `fired`.
-    package func marking(fired index: Int) -> ScheduledAlarm {
+    /// The copy with `occurrence` flagged `fired`: that occurrence alone, matched by number and date, never another
+    /// one with its number (next week's occurrence of a weekly alarm shares this week's weekday number, C-11).
+    package func marking(fired occurrence: Occurrence) -> ScheduledAlarm {
         with(occurrences: occurrences.map {
-            $0.index == index ? Occurrence(date: $0.date, index: $0.index, requestIdentifiers: $0.requestIdentifiers, fired: true) : $0
+            guard $0.isSame(as: occurrence) else { return $0 }
+            return Occurrence(date: $0.date, index: $0.index, requestIdentifiers: $0.requestIdentifiers, fired: true)
+        })
+    }
+
+    /// The copy holding the request identifiers that `assigned` grants, an occurrence list computed from an earlier
+    /// copy of this alarm before a suspension (`Engine.bring` awaits the system's add): the copy keeps its own
+    /// occurrences and `fired` flags, which a fire, a stop or a refresh may have changed meanwhile (I-6); each unfired
+    /// occurrence takes the identifiers of the same occurrence in `assigned`, or keeps its own when `assigned` has
+    /// none.
+    package func granting(identifiersOf assigned: [Occurrence]) -> ScheduledAlarm {
+        with(occurrences: occurrences.map { occurrence in
+            guard !occurrence.fired, let granted = assigned.first(where: { $0.isSame(as: occurrence) }) else {
+                return occurrence
+            }
+            return Occurrence(date: occurrence.date, index: occurrence.index,
+                              requestIdentifiers: granted.requestIdentifiers, fired: false)
         })
     }
 
@@ -232,4 +274,10 @@ extension ScheduledAlarm {
             $0.fired ? $0 : Occurrence(date: $0.date, index: $0.index, requestIdentifiers: [identifier], fired: false)
         })
     }
+}
+
+extension Occurrence {
+    /// The same occurrence: the same number at the same date. A number alone is ambiguous, because a weekly occurrence
+    /// is numbered by its weekday (Appendix C-11): this week's and next week's Friday share it.
+    package func isSame(as other: Occurrence) -> Bool { index == other.index && date == other.date }
 }

@@ -22,6 +22,9 @@ public struct AlarmCountdown: View {
     @Environment(\.alarmCenter) private var center
     @State private var phase = Phase.idle
 
+    /// The countdown of `id` in the environment's `alarmCenter` (default `.system`): "--:--" until the ticket is read
+    /// and while the id has no ticket, "Done" once it completed. The view only reads; it never schedules, stops or
+    /// cancels.
     public init(_ id: AlarmID) {
         self.id = id
         fixed = nil
@@ -51,6 +54,8 @@ public struct AlarmCountdown: View {
         return copy
     }
 
+    /// The phase's text with monospaced digits. Unless pinned to a phase, a `.task(id:)` reads the ticket, then follows
+    /// the id's events on the global `events` stream until the view goes away or the id changes (Appendix C-22).
     public var body: some View {
         CountdownLabel(phase: fixed ?? phase, showsHours: showsHours, usesTimerInterval: usesTimerInterval)
             .monospacedDigit()

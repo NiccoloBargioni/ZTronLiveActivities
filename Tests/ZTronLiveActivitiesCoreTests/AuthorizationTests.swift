@@ -22,6 +22,19 @@ import Testing
         }
     }
 
+    /// §6.3: `criticalAlerts` reads `.unavailable` outside `withCriticalAlerts()` mode, so `bestRung` never names C there.
+    @Test func criticalAlertsAreUnavailableOutsideCriticalMode() async throws {
+        try await withHarness { h in
+            h.notifications.set(.criticalOnly, requested: .criticalOnly)
+            let plain = await h.engine.authorization(critical: false)
+            let critical = await h.engine.authorization(critical: true)
+            #expect(plain.criticalAlerts == .unavailable && plain.bestRung == .notification)
+            #expect(critical.criticalAlerts == .authorized && critical.bestRung == .criticalNotification)
+            #expect(await h.engine.requestAuthorization(critical: false).criticalAlerts == .unavailable)
+            #expect(await h.engine.requestAuthorization(critical: true).criticalAlerts == .authorized)
+        }
+    }
+
     @Test func skipsAlarmKitAndFocusWithoutTheirUsageDescriptions() async throws {
         let manifest = HostManifest(supportsLiveActivities: true, hasAlarmKitUsageDescription: false, hasFocusUsageDescription: false,
                                     hasAudioBackgroundMode: false, urlScheme: nil, appGroup: nil)

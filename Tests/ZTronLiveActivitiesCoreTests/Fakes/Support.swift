@@ -105,13 +105,3 @@ final class Gate: @unchecked Sendable {
         }
     }
 }
-
-/// Yields until `condition` holds, at most `limit` times; returns whether it did.
-@discardableResult
-func settle(limit: Int = 10_000, until condition: () async -> Bool) async -> Bool {
-    for _ in 0 ..< limit {
-        if await condition() { return true }
-        await Task.yield()
-    }
-    return await condition()
-}

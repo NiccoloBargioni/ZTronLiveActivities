@@ -8,7 +8,9 @@ public enum AlarmError: Error, Hashable, Sendable {
     case soundUnreadable(String)
     /// Not even one notification slot is free (D-7).
     case budgetExhausted(remaining: Int)
-    /// AlarmKit reported `maximumLimitReached` and the fallback rungs also failed (D-5).
+    /// AlarmKit reported `maximumLimitReached` and the fallback rungs also failed (D-5). The v1 engine never throws it:
+    /// `schedule` hands the alarm to the next rung with `.degraded`, down to E, which cannot fail; a full notification
+    /// budget throws `.budgetExhausted` instead (Appendix C-30).
     case alarmLimitReached
     /// `schedule` was called before `activate()`.
     case notActivated

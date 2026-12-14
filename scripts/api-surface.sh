@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# SPEC §12.2 job 7 / T-API-1 / §14 "no extra public symbols" (P9, Appendix C-29).
+# SPEC §12.2 job 7 / T-API-1 / §14 "no extra public symbols" (P9, Appendix C-29) and "every public declaration has a
+# DocC comment" (P10, Appendix C-30).
 #
 # Extracts the public symbol graph of the four modules with `swift-symbolgraph-extract` from a `swift build` for the iOS
 # simulator (iOS 15.0 floor, the package's deployment target), renders each graph as sorted text — one line per public
 # declaration, spelled as Swift declares it, so `Documentation/API/<Module>.txt` reads like SPEC §4.2, §5, §6.2,
 # §8.1–§8.3 and §9 — and diffs it against the committed file. Any change fails. Core is extracted a second time from the
-# host (macOS) build and must render identically. `--update` rewrites the committed files.
+# host (macOS) build and must render identically. Every public declaration written in the sources must carry a doc
+# comment (the renderer's `--undocumented` mode). `--update` rewrites the committed files.
 #   scripts/api-surface.sh            # CI job 7: fail on any difference
 #   scripts/api-surface.sh --update   # after a frozen-API amendment (Appendix C row first)
 set -euo pipefail
@@ -26,11 +28,13 @@ render() { # $1 = module, $2 = module search path, $3 = sdk, $4 = target triple,
     local graphs="$work/graphs-$1-$4"
     mkdir -p "$graphs"
     xcrun swift-symbolgraph-extract -module-name "$1" -I "$2" -sdk "$3" -target "$4" -minimum-access-level public \
-        -skip-synthesized-members -output-dir "$graphs"
+        -skip-synthesized-members -skip-inherited-docs -output-dir "$graphs"
     python3 scripts/api-surface-render.py "$graphs" "$1" > "$5"
+    python3 scripts/api-surface-render.py --undocumented "$graphs" "$1" >&2 || undocumented=1
 }
 
 status=0
+undocumented=0
 # The symbol graph treats a public declaration whose name starts with `_` as internal, so no digest could show one.
 if grep -rnE '(public|open)[[:space:]]+([[:alpha:]]+[[:space:]]+)*(func|var|let|struct|enum|class|actor|protocol|typealias|case)[[:space:]]+_' Sources; then
     echo "api-surface: a public declaration named with a leading underscore (invisible to the digests)" >&2; status=1
@@ -52,6 +56,11 @@ done
 render ZTronLiveActivitiesCore .build/debug/Modules "$mac_sdk" arm64-apple-macosx12.0 "$work/ZTronLiveActivitiesCore.host.txt"
 if ! diff -u "$work/ZTronLiveActivitiesCore.txt" "$work/ZTronLiveActivitiesCore.host.txt"; then
     echo "api-surface: the Core digest differs between the simulator and the host build" >&2; status=1
+fi
+
+# Checked after every render, the host one included (DocC, C-30).
+if [ $undocumented -ne 0 ]; then
+    echo "api-surface: public declarations without a doc comment (SPEC §2.2, §14)" >&2; status=1
 fi
 [ $status -eq 0 ] && echo "api-surface: clean (${#modules[@]} modules match Documentation/API)"
 exit $status

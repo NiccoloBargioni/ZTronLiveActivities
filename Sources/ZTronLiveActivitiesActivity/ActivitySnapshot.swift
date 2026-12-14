@@ -7,22 +7,37 @@ import ZTronLiveActivitiesCore
 
 /// What a Live Activity shows (SPEC §8.1).
 public enum ActivityPhase: Hashable, Sendable {
+    /// Counting down from `start` to `fire`: one-shot and weekly alarms, and AlarmKit countdowns.
     case counting(start: Date, fire: Date)
     /// AlarmKit only; v1 never shows a pause button, the case keeps the mapping total.
+    /// `remaining` is the countdown's total duration minus the time already elapsed.
     case paused(remaining: Span)
+    /// Ringing since `since`: the fire date, or for an AlarmKit alert the moment the snapshot was built.
     case ringing(since: Date)
+    /// The alarm completed at `at`, its last fire; the package's activity ends on it, dismissed 15 min later (§8.6).
     case finished(at: Date)
     /// Periodic alarms.
+    /// Waiting for the `next` fire; fires are `interval` apart, `occurrence` is the 1-based number of `next`, `total`
+    /// the `Alarm.occurrences(_:)` count (`nil` without one).
     case waiting(next: Date, interval: Span, occurrence: Int, total: Int?)
 }
 
 /// The value every `ActivityPresentation` receives (SPEC §8.1), built from either attribute type.
 public struct ActivitySnapshot: Hashable, Sendable {
+    /// The alarm the activity belongs to (§4.1).
     public let alarmID: AlarmID
+    /// The alarm's title (≤ 120 characters, I-2); empty when it has none.
     public let title: String
+    /// The alarm's subtitle (≤ 120 characters, I-2); empty when it has none.
     public let subtitle: String
+    /// The name the artwork was stored under with `AlarmCenter.storeArtwork(_:named:)`; `nil` without artwork. Decode
+    /// it with `artwork(maxPixels:)`.
     public let artworkName: String?
+    /// What the activity shows now (§8.1).
     public let phase: ActivityPhase
+    /// Whether the system marked the activity stale (`ActivityViewContext.isStale`); the package's activity goes stale
+    /// at the fire, or at the next fire while waiting (§8.6). `CountdownPresentation` shows a stale `.counting` as
+    /// "Time's up".
     public let isStale: Bool
     /// The 16.x deep link; `nil` when the host declares no scheme.
     public let stopURL: URL?
@@ -39,6 +54,8 @@ public struct ActivitySnapshot: Hashable, Sendable {
         self.stopURL = stopURL
     }
 
+    /// The snapshot of the package's own activity: the attributes' fields, `state.phase` as an `ActivityPhase`, and
+    /// `schemeStopURL` as `stopURL`.
     @available(iOS 16.2, *)
     public init(attributes: TimerActivityAttributes, state: TimerActivityAttributes.ContentState, isStale: Bool) {
         alarmID = attributes.alarmID
@@ -50,6 +67,8 @@ public struct ActivitySnapshot: Hashable, Sendable {
         stopURL = attributes.schemeStopURL
     }
 
+    /// The snapshot of an AlarmKit activity: id, titles and artwork from the metadata (without metadata: the alarm's
+    /// UUID string, empty titles, no artwork); `stopURL` is always `nil`.
     /// Countdown → `.counting`, paused → `.paused`, alert → `.ringing(since: now)`.
     @available(iOS 26.0, *)
     public init(alarmAttributes: AlarmAttributes<ZTronAlarmMetadata>, state: AlarmPresentationState, isStale: Bool) {

@@ -9,7 +9,8 @@ lib=(Sources/ZTronLiveActivitiesCore Sources/ZTronLiveActivitiesActivity Sources
 
 banned='import UIKit|import Combine|import Observation|AnyView|AnyPublisher|AnySequence|AnyHashable|ObservableObject'
 banned+='|@Observable|@Published|@StateObject|@ObservedObject|@EnvironmentObject|UIWindow|UIScreen|UIDevice|UIApplication'
-banned+='|MPVolumeView|fatalError|try!|as!|@_exported|@_spi|@inline\(__always\)'
+banned+='|MPVolumeView|UIViewRepresentable|UIViewControllerRepresentable|fatalError|try!|as!|@_exported|@_spi'
+banned+='|@inline\(__always\)'
 banned+='|Timer\.scheduledTimer|Timer\.publish|Timer\(timeInterval|asyncAfter|usleep\('
 if grep -rnE "$banned" "${lib[@]}"; then
     echo "ban-grep: banned name in library sources (SPEC §2.1)" >&2
@@ -37,10 +38,16 @@ if grep -rnE 'MobileTimer|MTAlarm|mobiletimerd|dlopen|NSClassFromString|NSSelect
     status=1
 fi
 
+# The bans SPEC §2.1 gives every target, over the tests, the test host and the examples. `XCUIApplication` and
+# `XCUIDevice` (XCTest) are not the banned names, hence the word boundaries; `[AnyHashable: Any]` is Apple's
+# `Notification.userInfo` type, which tests must build, so `AnyHashable` stays a library-only ban (C-30).
+everywhere='import UIKit|import Combine|import Observation|AnyView|AnyPublisher|AnySequence|ObservableObject|@Observable'
+everywhere+='|@Published|@StateObject|@ObservedObject|@EnvironmentObject|MPVolumeView|UIViewRepresentable'
+everywhere+='|UIViewControllerRepresentable|(^|[^[:alnum:]_])(UIApplication|UIScreen|UIDevice|UIWindow)([^[:alnum:]_]|$)'
 others=()
 for dir in Tests Examples TestHost; do [ -d "$dir" ] && others+=("$dir"); done
-if [ ${#others[@]} -gt 0 ] && grep -rnE "import UIKit|import Combine|AnyView|ObservableObject|@Published|@Observable" "${others[@]}"; then
-    echo "ban-grep: UIKit, Combine or AnyView outside the library (SPEC §2.1)" >&2
+if [ ${#others[@]} -gt 0 ] && grep -rnE "$everywhere" "${others[@]}"; then
+    echo "ban-grep: a name banned in every target, outside the library (SPEC §2.1)" >&2
     status=1
 fi
 [ $status -eq 0 ] && echo "ban-grep: clean"

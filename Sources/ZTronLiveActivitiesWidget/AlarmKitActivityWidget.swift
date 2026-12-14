@@ -11,14 +11,18 @@ import ZTronLiveActivitiesActivity
 public struct ZTronAlarmKitActivity<Presentation: ActivityPresentation>: Widget {
     private let presentation: Presentation
 
+    /// The presentation's default configuration (WidgetKit's `Widget` requires `init()`, Appendix C-2).
     public init() {
         presentation = Presentation()
     }
 
+    /// Renders AlarmKit's activities with `presentation`; the documented entry point (§8.3, Appendix C-2).
     public init(_ presentation: Presentation) {
         self.presentation = presentation
     }
 
+    /// An `ActivityConfiguration` for `AlarmAttributes<ZTronAlarmMetadata>`: the presentation's lock screen and its
+    /// Dynamic Island with `keylineTint` (§8.4), each from the context's snapshot, which carries no `stopURL`.
     public var body: some WidgetConfiguration {
         ActivityConfiguration(for: AlarmAttributes<ZTronAlarmMetadata>.self) { context in
             presentation.lockScreen(ActivitySnapshot(context))

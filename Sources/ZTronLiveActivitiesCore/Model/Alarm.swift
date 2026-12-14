@@ -27,16 +27,23 @@ public struct Alarm: Hashable, Sendable, Identifiable {
     /// The clamp applied to `ringsUntilStopped(timeout:)`.
     package static let timeoutRange: ClosedRange<Span> = .seconds(10) ... .minutes(10)
 
+    /// The alarm's identity: the registry key and the root of every system identifier the package creates (§4.1).
     public let id: AlarmID
+    /// When the alarm fires: set by the constructor, reshaped by `weekly`, `starting`, `ending` and `occurrences`.
     public private(set) var schedule: Schedule
+    /// The title the alarm's notifications, system alarm and Live Activity show.
     /// Default `""`; at most 120 characters.
     public private(set) var title: String = ""
+    /// The secondary text: the notification body and the Live Activity's subtitle.
     /// Default `""`; at most 120 characters.
     public private(set) var subtitle: String = ""
+    /// The sound each fire plays (§4.4).
     /// Default `.system`.
     public private(set) var sound: AlarmSound = .system
+    /// How long the sound plays at each fire: chime-grade or alarm-grade (§1 "Grades").
     /// Default `.once`.
     public private(set) var ringing: Ringing = .once
+    /// Whether the engine requests a Live Activity (D-9); on rung A it requests none: the system owns the activity.
     /// Default `false`.
     public private(set) var wantsLiveActivity: Bool = false
     /// Default `nil`; a name stored with `AlarmCenter.storeArtwork(_:named:)`.
@@ -83,10 +90,14 @@ public struct Alarm: Hashable, Sendable, Identifiable {
 
     // MARK: Chain
 
+    /// Sets the title, keeping its first 120 characters (I-2).
     public func titled(_ title: String) -> Alarm { with { $0.title = Self.clip(title, to: Self.titleLimit) } }
 
+    /// Sets the subtitle, keeping its first 120 characters (I-2).
     public func subtitled(_ subtitle: String) -> Alarm { with { $0.subtitle = Self.clip(subtitle, to: Self.titleLimit) } }
 
+    /// Sets the sound each fire plays. `AlarmCenter.schedule` prepares it (§4.4) and throws `.soundUnreadable` for a
+    /// source it cannot read.
     public func sound(_ sound: AlarmSound) -> Alarm { with { $0.sound = sound } }
 
     /// Alarm-grade ringing (SPEC §1): loops until stopped or until `timeout`, clamped to 10 s … 10 min.
